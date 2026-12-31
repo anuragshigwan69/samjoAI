@@ -26,6 +26,7 @@ import {
   type Visual,
   type VisualKind,
 } from './src/types/samjo.ts';
+import { agrees, apply, linesOfOverview, linesOfPart, readCorrections, type Correction, type Line } from './facts.ts';
 import { shuffled, varietyBrief, type Told } from './plots.ts';
 
 // Prevent Node.js Happy Eyeballs IPv6 connect timeouts (UND_ERR_CONNECT_TIMEOUT) on Windows networks
@@ -590,6 +591,16 @@ function reviewSchema(parts: number) {
   });
 }
 
+const FACTS_SCHEMA = (() => {
+  const plain = { type: Type.STRING };
+  const many = (items: unknown) => ({ type: Type.ARRAY, items });
+  // The checks are only there to make the AI work every line out before it judges.
+  return object({
+    checks: many(object({ line: NUMBER, own: plain, right: { type: Type.BOOLEAN } })),
+    corrections: many(object({ line: NUMBER, reason: plain, wrong: plain, right: plain })),
+  });
+})();
+
 function testSchema(language: Language) {
   const S = { type: Type.STRING, description: `Written in ${language}` };
   return object({
@@ -718,13 +729,41 @@ STYLE
 
 const REVIEW_RULES = `You are a strict subject examiner checking a lesson before students see it. The plan says what each part must cover. For every part, check:
 1. Is each idea in its covers really explained, not just named?
-2. Are all facts, formulas, calculations and worked results right? Recalculate them. Are the given values and the results of a realistic size? Is a person, event or figure in the example invented but told as real? That is a defect.
+2. Are all facts, formulas, calculations and worked results right? Recalculate them. Are the given values and the results of a realistic size? Is a person, event or figure in the example invented but told as real? That is a defect. Naming a real company, product, place or person is wanted and never a defect.
 3. Do its pictures show all its ideas, with correct arrows, order and values, agreeing with the text?
 Go through ALL parts in order and give for each:
 - number: the number of the part.
 - recalculated: work out the worked example and the numbers in the example and pictures again yourself, from the given values, and write down what you get for each. If there are no numbers, name the least certain fact and say whether it is right.
 - missing: the ideas of its covers that are only named, or that no picture shows.
 - problems: every real defect that would leave a student with a gap or a wrong idea, each with the correct content, in one or two English sentences. Not style, wording or length. An empty list for a good part.`;
+
+const FACT_RULES = `You are a fact-checker for a textbook. You get a piece of a lesson as numbered lines, each with the place where it stands. Whoever wrote it makes confident mistakes, and nobody checks it after you.
+
+checks: go through EVERY line in order, and do not trust the text:
+- own: what you get yourself, without copying, in at most 25 English words. Calculate every number, formula, worked step, table cell and point of a graph again from the given values. For a rule, property, cause, date, name, unit or complexity, state what is true. Ask of every general statement whether it always holds.
+- right: whether the line agrees with that.
+Also compare the lines with each other: the same quantity must be the same everywhere.
+
+corrections: one for every place that states something false. A mistake in a table or a formula usually stands in the text too, in other words: for each one you find, look through all the lines again and correct every sentence that says the same.
+- line: its number.
+- reason: why it is false, in one English sentence.
+- wrong: the exact words to be replaced, copied character by character from that line, as few as possible, but enough to stand only once in the line. For a table cell, a value or another short line, the whole line.
+- right: the words to put in their place, in the language of the lesson. They must fit into the sentence.
+If a correction changes a value that later steps use, correct those steps too. Points of a graph are written as "x → y; x → y": keep that form, and give the same number of points.
+
+False means that an expert would mark it wrong in an exam. Not false: a simplification that suits the level, a usual convention or rounding, something left out, wording, style, or a value that the lesson chose for its own example. If you are not sure that it is false, do not correct it. An empty list is a good answer.`;
+
+const BLANKS_RULES = `You are a subject expert filling in the blanks of a textbook. In its tables, timelines and worked problems some values were left out. They are marked ____ and numbered. The lines without a number are there to help you.
+For every blank, in order, give:
+- number: the number of the blank.
+- reason: how you get the value, in at most 30 English words. Calculate it from what is given, or recall the exact fact, and ask whether it really holds. Mind the unit in the heading.
+- value: exactly what belongs there, as short as the rest of the table, in its language, with its symbols, and without a unit that the heading already gives. "?" if it cannot be known because the textbook chose it freely, or if it is an opinion or an argument and not a value.`;
+
+const SECOND_OPINION_RULES = `You settle doubts about facts in a textbook. In every question, a few words of one line are left out as ____, and two versions of them are given. When the line is part of a table or another picture, all of that is shown first, with every disputed value left out. Use it to see what is meant, such as an amount per year or in total: a version that does not fit the heading, the caption and the other rows is not accepted. But anything shown may have mistakes too, so judge by what is true.
+For every question, in order, give:
+- number: the number of the question.
+- own: work out or recall yourself what is true, in at most 40 English words, before you look at the versions.
+- accepted: the numbers in brackets of EVERY version that makes the statement true. Both, if both can be defended at this level. Neither, if both are false.`;
 
 const TEST_LEVEL: Record<Level, string> = {
   beginner: 'BEGINNER: the basic idea in plain words, few technical terms.',
@@ -799,20 +838,184 @@ function thinPictures({ visuals }: Part): string[] {
   );
 }
 
+/** Asks once more after a pause, when a lesson has used up the requests of this minute. */
+async function patiently<T>(ask: () => Promise<T>): Promise<T> {
+  try {
+    return await ask();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!/429|503/.test(message)) throw err;
+    const seconds = Math.min(60, Math.ceil(Number(message.match(/retry in ([\d.]+)s/i)?.[1] ?? 20)) + 1);
+    console.log(`Gemini is busy, asking again in ${seconds} seconds`);
+    await new Promise((done) => setTimeout(done, seconds * 1000));
+    return ask();
+  }
+}
+
+/** What the AI finds wrong in these lines, worked out line by line. Nothing if it could not be asked. */
+function findMistakes(brief: string, name: string, lines: Line[]): Promise<Correction[]> {
+  return patiently(() => generate(
+    `${brief}\n\nThe lines of ${name}:\n${lines.map((l, i) => `${i + 1}. [${l.where}] ${l.text}`).join('\n')}`,
+    { systemInstruction: FACT_RULES, responseMimeType: 'application/json', responseSchema: FACTS_SCHEMA, maxOutputTokens: 20_000 },
+    20_000,
+    (raw) => {
+      const answer = JSON.parse(raw);
+      const checked = new Set(list(answer?.checks).map((c) => Number(c.line)));
+      if (checked.size < lines.length * 0.8) throw new Error(`Only ${checked.size} of ${lines.length} lines were checked`);
+      return readCorrections(lines, list(answer?.corrections));
+    },
+    ThinkingLevel.HIGH,
+  )).catch((err) => {
+    console.warn(`Facts of ${name} were not checked:`, err instanceof Error ? err.message : err);
+    return [];
+  });
+}
+
+/** Has the values worked out again without showing them, and reports those that come out differently. */
+function fillBlanks(brief: string, lines: Line[]): Promise<Correction[]> {
+  const blanks = lines.filter((l) => l.sheet === 'blank');
+  if (!blanks.length) return Promise.resolve([]);
+  const sheet = lines
+    .filter((l) => l.sheet)
+    .map((l) => (l.sheet === 'blank' ? `${blanks.indexOf(l) + 1}. [${l.where}] ____` : `[${l.where}] ${l.text}`))
+    .join('\n');
+  return patiently(() => generate(
+    `${brief}\n\n${sheet}`,
+    {
+      systemInstruction: BLANKS_RULES,
+      responseMimeType: 'application/json',
+      responseSchema: object({
+        blanks: { type: Type.ARRAY, items: object({ number: NUMBER, reason: { type: Type.STRING }, value: { type: Type.STRING } }) },
+      }),
+      maxOutputTokens: 20_000,
+    },
+    20_000,
+    (raw) => {
+      const found = list(JSON.parse(raw)?.blanks);
+      if (found.length < blanks.length * 0.8) throw new Error(`Only ${found.length} of ${blanks.length} blanks were filled`);
+      return found.flatMap((f): Correction[] => {
+        const line = blanks[Number(f.number) - 1];
+        const value = text(f.value, 260);
+        // A long answer is an argument in other words, not another value.
+        return line && value.length <= 100 && !agrees(value, line) ? [{ line, wrong: line.text, right: value }] : [];
+      });
+    },
+    ThinkingLevel.HIGH,
+  )).catch((err) => {
+    console.warn('Values were not worked out again:', err instanceof Error ? err.message : err);
+    return [];
+  });
+}
+
+/**
+ * Keeps the corrections that hold up. A fact-checker also "corrects" things that were right, so each one is
+ * judged again without saying which version is the new one, and only counts if that is the only true one.
+ */
+async function confirmed(brief: string, corrections: Correction[]): Promise<Correction[]> {
+  if (!corrections.length) return [];
+  const versions = corrections.map((c) => shuffled([c.wrong, c.right]));
+  const disputed = new Map(corrections.map((c) => [c.line, c.wrong]));
+  const pictures = [...new Set(corrections.flatMap((c) => (c.line.picture ? [c.line.picture] : [])))]
+    .map((lines) => lines.filter((l) => l.text).map((l) => `[${l.where}] ${disputed.has(l) ? l.text.replace(disputed.get(l)!, () => '____') : l.text}`).join('\n'))
+    .join('\n\n');
+  const answers = await patiently(() => generate(
+    `${brief}\n\n${pictures ? `PICTURES that the questions are about:\n${pictures}\n\n` : ''}QUESTIONS\n${corrections
+      .map(({ line, wrong }, i) => `${i + 1}. [${line.where}] ${line.text.replace(wrong, () => '____')}\n${versions[i].map((v, k) => `   [${k}] ${v}`).join('\n')}`)
+      .join('\n\n')}`,
+    {
+      systemInstruction: SECOND_OPINION_RULES,
+      responseMimeType: 'application/json',
+      responseSchema: object({
+        answers: {
+          type: Type.ARRAY,
+          items: object({ number: NUMBER, own: { type: Type.STRING }, accepted: { type: Type.ARRAY, items: NUMBER } }),
+        },
+      }),
+    },
+    15_000,
+    (raw) => {
+      const found = list(JSON.parse(raw)?.answers);
+      if (found.length < corrections.length) throw new Error('Not every correction was judged');
+      return found;
+    },
+    ThinkingLevel.HIGH,
+  )).catch((err): Record<string, any>[] => {
+    console.warn('Corrections were not confirmed, so none are used:', err instanceof Error ? err.message : err);
+    return [];
+  });
+  return corrections.filter(({ line, wrong, right }, i) => {
+    const accepted = answers.find((a) => a.number === i + 1)?.accepted;
+    const good = Array.isArray(accepted) && accepted.length === 1 && versions[i][accepted[0]] === right;
+    console.log(`Fact ${good ? 'corrected' : 'left as it was'}: [${line.where}] ${JSON.stringify(wrong)} -> ${JSON.stringify(right)}`);
+    return good;
+  });
+}
+
+/** Works a problem out again whose result was wrong. An example that cannot be put right is left out: none is better than a wrong one. */
+async function redoWorked(brief: string, line: Line, result: string) {
+  const part = line.resultOf!;
+  const { problem } = part.worked;
+  part.worked = await patiently(() => generate(
+    `${brief}\n\nWrite the solution of this worked problem for a student: every step with its reason and its values, then the result, which is ${JSON.stringify(result)}.\nProblem: ${problem}\n\n${STYLE_RULES}`,
+    {
+      responseMimeType: 'application/json',
+      responseSchema: object({ steps: { type: Type.ARRAY, items: { type: Type.STRING } }, result: { type: Type.STRING } }),
+      maxOutputTokens: 8_000,
+    },
+    15_000,
+    (raw) => {
+      const answer = JSON.parse(raw);
+      const worked = { problem, steps: strings(answer?.steps, 10, 700), result: text(answer?.result, 500) };
+      if (!worked.steps.length || !agrees(result, { ...line, text: worked.result })) throw new Error('The new solution has another result');
+      return worked;
+    },
+    ThinkingLevel.HIGH,
+  )).catch((err) => {
+    console.warn('Left out a wrong worked example:', err instanceof Error ? err.message : err);
+    return { problem: '', steps: [], result: '' };
+  });
+}
+
+/** Checks every line of the finished lesson and corrects what is false, in place. */
+async function checkFacts(brief: string, lesson: Lesson & { parts: Part[]; uses: string[] }) {
+  const pieces = [
+    { name: 'the overview', lines: linesOfOverview(lesson) },
+    ...lesson.parts.map((part) => ({ name: `"${part.title}"`, lines: linesOfPart(part) })),
+  ];
+  // Two at a time: one by one, a lesson would use up all the requests that a free key allows in a minute.
+  const pairs = pieces.filter((_, i) => i % 2 === 0).map((first, i) => [first, ...pieces.slice(2 * i + 1, 2 * i + 2)]);
+  pieces.forEach(({ name, lines }) => lines.forEach((l) => { l.where = `${name}: ${l.where}`; }));
+  const all = pieces.flatMap((p) => p.lines);
+  const found = await Promise.all([
+    ...pairs.map((pair) => findMistakes(brief, pair.map((p) => p.name).join(' and '), pair.flatMap((p) => p.lines))),
+    // Twice, because a value that is often got wrong comes out right only some of the time.
+    fillBlanks(brief, all),
+    fillBlanks(brief, all),
+  ]);
+  const different = found.flat().filter((c, i, list) => list.findIndex((o) => o.line === c.line && o.wrong === c.wrong && o.right === c.right) === i);
+  const good = await confirmed(brief, different);
+  // A value that was filled in says that the whole solution is wrong, unless the other corrections have already mended it.
+  const results = good.filter((c) => c.line.resultOf && c.wrong === c.line.text);
+  good.filter((c) => !results.includes(c)).forEach(apply);
+  const redo = results.filter((c, i) => !agrees(c.right, c.line) && results.findIndex((o) => o.line === c.line) === i);
+  await Promise.all(redo.map((c) => redoWorked(brief, c.line, c.right)));
+}
+
 /** What the reviewer and the chapter writers are shown of the plan. */
 const planText = (parts: Outline['parts']) =>
   parts.map((p, i) => `${i + 1}. ${p.title}. Covers: ${p.covers.join('; ')}`).join('\n');
 
 /**
- * A whole topic does not fit in one good answer, so a lesson is made in four steps: plan everything the topic
- * contains, write the parts and the story side by side, have the parts examined, and rewrite the ones that failed.
+ * A whole topic does not fit in one good answer, so a lesson is made in five steps: plan everything the topic
+ * contains, write the parts and the story side by side, have the parts examined, rewrite the ones that failed, and
+ * check every fact in the result.
  */
 async function writeLesson(
   brief: string,
   topic: string,
   language: Language,
   variety: string,
-  progress: (step: { step: 'write' | 'check'; parts: string[] }) => void,
+  progress: (step: { step: 'write' | 'check' | 'facts'; parts: string[] }) => void,
 ): Promise<Lesson> {
   const json = (systemInstruction: string, responseSchema: unknown) => ({
     systemInstruction,
@@ -897,7 +1100,8 @@ async function writeLesson(
     }),
   );
 
-  return {
+  progress({ step: 'facts', parts: titles });
+  const lesson = {
     title,
     ...story,
     parts,
@@ -907,6 +1111,8 @@ async function writeLesson(
     explanation: { definition, body, keyPoints, example: '' },
     conciseTakeaway,
   };
+  await checkFacts(brief, lesson);
+  return lesson;
 }
 
 /* ---------- Routes ---------- */

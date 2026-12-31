@@ -79,7 +79,8 @@ Ten questions, one mark each, with the right answers explained at the end. Any d
 - **Ten languages.** English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam and Punjabi.
 - **Stories that vary.** Each new lesson is steered away from the places, names and plots of the student's recent ones.
 - **A real 3D stage.** 21 places, from a railway station to a rooftop, with characters who move and react.
-- **Lessons that are checked.** A second pass recalculates the worked examples and looks for gaps. Parts with a problem are written again.
+- **Lessons that are checked.** A second pass looks for gaps and mistakes, and parts with a problem are written again.
+- **Facts that are checked.** Every line, table cell, formula and worked example is then checked once more. Values in tables are worked out again without showing the AI what the lesson says. A correction only counts if a separate second opinion agrees.
 - **Tests that are checked.** The AI answers each test again without seeing the answer key, and unclear questions are dropped.
 - **History.** Lessons, doubts and marks are saved to the student's account, or on the device if the account cannot be reached.
 
@@ -95,7 +96,7 @@ flowchart LR
     W <-->|"lessons, doubts, marks"| F[("Firebase<br/>Auth + Firestore")]
 ```
 
-A lesson takes about 10 requests to Gemini and one to two minutes: one to plan the topic, one for the story, one for each part, one to examine them, and one for each part that has to be corrected.
+A lesson takes about 15 to 20 requests to Gemini and one to two minutes: one to plan the topic, one for the story, one for each part, one to examine them, one for each part that has to be written again, and about seven to check the facts. A free Gemini key allows only a few requests a minute, so when several lessons are made at once, the fact-check waits for its turn.
 
 Gemini does not draw anything. It works like a film director: it picks the place, characters, object, action and moods from a fixed list, and writes the lines. The browser then plays the scene with Three.js.
 
@@ -153,6 +154,7 @@ npm run dev:local
 | Path | What it does |
 | --- | --- |
 | `server.ts` | Checks sign-in, limits requests, asks Gemini for lessons, answers and tests |
+| `facts.ts` | Splits a lesson into single lines for the fact-check, and puts corrections in their place |
 | `plots.ts` | Starting points for stories, so a new one differs from the last ones |
 | `src/pages/` | Landing, sign in, home, lesson and history |
 | `src/components/` | Story player, diagrams, test, doubt chat and other parts of the pages |

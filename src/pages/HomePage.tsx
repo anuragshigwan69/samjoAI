@@ -27,7 +27,8 @@ const FIELDS = [
 const DOING: Record<Progress['step'], string> = {
   plan: 'Planning everything this topic includes.',
   write: 'Writing each part in full, with its diagrams.',
-  check: 'Checking every part for mistakes and gaps.',
+  check: 'Checking every part for gaps.',
+  facts: 'Checking every fact, number and table.',
 };
 
 const TITLE = 'text-[min(2.9rem,10.6vw)] sm:text-[clamp(3.2rem,7vw,6.9rem)] !leading-[1.03] tracking-[-0.03em]';

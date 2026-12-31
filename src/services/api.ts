@@ -25,7 +25,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 
 /** How far a new lesson is. The titles of its parts are known once the plan is made. */
 export interface Progress {
-  step: 'plan' | 'write' | 'check';
+  step: 'plan' | 'write' | 'check' | 'facts';
   parts: string[];
 }
 
