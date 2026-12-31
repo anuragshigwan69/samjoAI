@@ -6,7 +6,7 @@ import { Stage3D } from './stage/Stage3D';
 
 /** The story, one filmed scene at a time, at the student's own pace. `film` sizes the picture. */
 export function StoryPlayer({ lesson, film, className = '' }: {
-  lesson: Pick<Lesson, 'characters' | 'scenes'>;
+  lesson: Pick<Lesson, 'characters' | 'scenes' | 'parts'>;
   film: string;
   className?: string;
 }) {
@@ -16,6 +16,7 @@ export function StoryPlayer({ lesson, film, className = '' }: {
   const last = index === scenes.length - 1;
   const seed = useMemo(() => numberOf(scenes[0].narration), [scenes]);
   const place = PLACE[scene.backdrop];
+  const part = lesson.parts?.[index];
 
   return (
     <section aria-label="Story" className={`on-film flex flex-col text-white transition-colors duration-500 ${className}`} style={{ backgroundColor: place.colour }}>
@@ -34,11 +35,21 @@ export function StoryPlayer({ lesson, film, className = '' }: {
           <p className="text-lg text-white/90">{scene.narration}</p>
           {scene.line && (
             <p className="mt-2 text-balance text-xl font-medium leading-snug sm:text-[1.75rem]">
-              <span className="text-[#ffd27a]">{characters[scene.speaker].name}: </span>
+              <span className="text-marigold">{characters[scene.speaker].name}: </span>
               {scene.line}
             </p>
           )}
         </div>
+        {part && (
+          <button
+            type="button"
+            key={`part ${index}`}
+            onClick={() => document.getElementById(`part-${index + 1}`)?.scrollIntoView({ block: 'start' })}
+            className="fade-in mx-auto mt-3 block w-full max-w-[62ch] rounded-lg bg-marigold px-4 py-2.5 text-left leading-snug text-ink transition-colors hover:bg-white sm:text-center"
+          >
+            In the topic, this is <strong>{scene.link.concept}</strong>. <span className="underline underline-offset-4">Read part {index + 1}: {part.title}</span>
+          </button>
+        )}
         <div className="mt-3 grid grid-cols-2 items-center gap-x-2 sm:grid-cols-[1fr_auto_1fr]">
           <button type="button" className="btn-quiet justify-self-start" disabled={index === 0} onClick={() => setIndex(index - 1)}>
             <ArrowLeft className="h-5 w-5" aria-hidden="true" /> Back

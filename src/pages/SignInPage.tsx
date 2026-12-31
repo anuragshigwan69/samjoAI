@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
+import { OnSilk, usePose } from '../components/Emblem';
 import { Logo } from '../components/Logo';
 import { Notice } from '../components/Notice';
-import { StoryPlayer } from '../components/StoryPlayer';
+import { Rise } from '../components/Rise';
 import { useAuth } from '../contexts/AuthContext';
 import { chosenTopic } from '../lib/chosenTopic';
-import { SAMPLE_STORY } from '../lib/sampleStory';
 
 type Mode = 'signin' | 'register' | 'reset';
 
@@ -56,6 +56,7 @@ export function SignInPage({ start = 'signin' }: { start?: 'signin' | 'register'
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [topic] = useState(chosenTopic.read);
+  usePose('beside');
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -89,17 +90,23 @@ export function SignInPage({ start = 'signin' }: { start?: 'signin' | 'register'
   }
 
   return (
-    <div className="grid min-h-svh lg:grid-cols-[minmax(0,34rem)_1fr]">
-      <main className="flex flex-col bg-white">
-        <div className="bg-accent-deep px-5 pb-8 pt-5 text-white sm:px-10">
-          <a href="#/" aria-label="SAMJO, back to the first page" className="inline-flex min-h-11 items-center rounded"><Logo light /></a>
-          <h1 className="mt-4 max-w-[11em] break-words text-[2.6rem] sm:text-5xl">{topic ? `Your story on ${topic} is next` : 'Understand any topic through a story'}</h1>
-          <p className="mt-3 max-w-md text-lg leading-snug text-white/90">
-            {topic ? 'Sign in and we keep your topic ready.' : 'Type a topic, watch a short story, then see how it explains the real concept.'}
+    <div className="grid min-h-svh lg:grid-cols-[1fr_minmax(0,36rem)]">
+      <div className="opening flex flex-col px-6 text-accent sm:px-12 xl:px-20">
+        <header className="flex h-24 shrink-0 items-center">
+          <a href="#/" aria-label="SAMJO, back to the first page" className="inline-flex min-h-11 items-center rounded"><OnSilk><Logo /></OnSilk></a>
+        </header>
+        <div className="mt-auto pb-9 pt-4 lg:pb-14">
+          <h1 className="break-words text-[clamp(2.8rem,6.4vw,6.4rem)] !leading-none tracking-[-0.025em]">
+            <OnSilk><Rise lines={topic ? [topic, 'is waiting.'] : ['Your place', 'is ready.']} /></OnSilk>
+          </h1>
+          <p className="settle mt-5 max-w-[34ch] text-xl leading-snug" style={{ animationDelay: '0.5s' }}>
+            <OnSilk>{topic ? 'Sign in and begin.' : 'Every topic you learn is kept in your account.'}</OnSilk>
           </p>
         </div>
-        <div className="my-auto w-full max-w-md px-5 py-7 sm:box-content sm:px-10">
-          <h2 className="text-3xl">{COPY[mode].title}</h2>
+      </div>
+      <main className="panel-in flex flex-col bg-white">
+        <div className="my-auto w-full px-6 py-10 sm:mx-auto sm:max-w-md sm:px-0 sm:py-14">
+          <h2 className="text-3xl sm:text-4xl">{COPY[mode].title}</h2>
           <form onSubmit={submit} className="mt-5 space-y-4">
             {mode === 'register' && (
               <label className="block">
@@ -137,7 +144,7 @@ export function SignInPage({ start = 'signin' }: { start?: 'signin' | 'register'
               type="button"
               disabled={busy}
               onClick={() => run(signInWithGoogle)}
-              className="mt-3 flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border border-[#8b999f] bg-white text-lg font-medium transition-colors hover:border-ink hover:bg-page disabled:opacity-50"
+              className="mt-3 flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border border-[#a78a80] bg-white text-lg font-medium transition-colors hover:border-ink hover:bg-page disabled:opacity-50"
             >
               <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#4285F4" d="M23.7 12.3c0-.8-.1-1.4-.2-2.1H12v4.5h6.6a5.7 5.7 0 0 1-2.4 3.7v3h3.9c2.3-2 3.6-5.1 3.6-9.1z" />
@@ -167,7 +174,6 @@ export function SignInPage({ start = 'signin' }: { start?: 'signin' | 'register'
           </div>
         </div>
       </main>
-      <StoryPlayer lesson={SAMPLE_STORY} className="lg:sticky lg:top-0 lg:h-svh" film="h-[22rem] sm:h-[30rem] lg:h-auto lg:min-h-0 lg:flex-1" />
     </div>
   );
 }

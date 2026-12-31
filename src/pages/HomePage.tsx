@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, CalendarDays, GraduationCap, Languages, Mountain, Signpost, Sprout } from 'lucide-react';
-import { PickOrType } from '../components/PickOrType';
-import { LessonPoster, TopicPoster } from '../components/Poster';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Notice } from '../components/Notice';
-import { FilmHero, ReelCaption, useReel } from '../components/FilmHero';
+import { PickOrType } from '../components/PickOrType';
+import { Rise } from '../components/Rise';
+import { OnSilk, usePose } from '../components/Emblem';
+import { TopicLine } from '../components/TopicLine';
 import { chosenTopic } from '../lib/chosenTopic';
-import { FEATURED, topicsFor, type Featured } from '../lib/ideas';
-import { LEVEL_COLOUR } from '../lib/look';
-import type { StageScene } from '../stage3d/engine';
+import type { Progress } from '../services/api';
 import {
   LANGUAGES,
   LEVELS,
+  TEST_MARKS,
   YEARS,
   type Language,
   type LessonRequest,
@@ -24,31 +24,22 @@ const FIELDS = [
   'Management', 'School',
 ];
 
-type Shot = Pick<Featured, 'cast' | 'scene'>;
-
-/** The scene beside the levels follows the level the student is considering. */
-const LEVEL_SHOT: Record<Level, Shot> = {
-  beginner: {
-    cast: [{ name: 'Ishita', look: 'girl' }, { name: 'Mohan', look: 'elder' }],
-    scene: { backdrop: 'park', action: 'show', prop: 'plant', speaker: 0, moods: { left: 'confused', right: 'happy' }, shot: 1 },
-  },
-  intermediate: {
-    cast: [{ name: 'Ashwin', look: 'boy' }, { name: 'Revathi', look: 'woman' }],
-    scene: { backdrop: 'classroom', action: 'show', prop: 'note', speaker: 0, moods: { left: 'thinking', right: 'happy' }, shot: 0 },
-  },
-  expert: {
-    cast: [{ name: 'Sana', look: 'girl' }, { name: 'Vivek', look: 'man' }],
-    scene: { backdrop: 'lab', action: 'choose', prop: 'bulb', speaker: 0, moods: { left: 'proud', right: 'happy' }, shot: 2 },
-  },
+const DOING: Record<Progress['step'], string> = {
+  plan: 'Planning everything this topic includes.',
+  write: 'Writing each part in full, with its diagrams.',
+  check: 'Checking every part for mistakes and gaps.',
 };
-const LEVEL_ICON: Record<Level, typeof Sprout> = { beginner: Sprout, intermediate: Signpost, expert: Mountain };
 
-export function HomePage({ active, name, recent, busy, error, onCreate }: {
-  /** False while another page is on screen. */
-  active: boolean;
+const TITLE = 'text-[min(2.9rem,10.6vw)] sm:text-[clamp(3.2rem,7vw,6.9rem)] !leading-[1.03] tracking-[-0.03em]';
+const PAGE = 'opening flex flex-col justify-end px-6 pb-9 text-accent sm:px-12 sm:pb-14 xl:px-20';
+/** The better a student knows the topic, the closer the two petals are. */
+const NEARNESS = { beginner: 'far', intermediate: 'near', expert: 'joined' } as const;
+
+export function HomePage({ name, recent, busy, progress, error, onCreate }: {
   name: string;
   recent: SavedLesson[];
   busy: LessonRequest | null;
+  progress: Progress;
   error: string | null;
   /** Resolves true once the lesson is ready. */
   onCreate: (request: LessonRequest) => Promise<boolean>;
@@ -58,12 +49,9 @@ export function HomePage({ active, name, recent, busy, error, onCreate }: {
   const [year, setYear] = useState('');
   const [language, setLanguage] = useState<Language>('English');
   const [step, setStep] = useState<'topic' | 'level'>('topic');
-  const [level, setLevel] = useState<Level | null>(null);
-  const levelHeading = useRef<HTMLHeadingElement>(null);
-  const [typing, setTyping] = useState(false);
   const [details, setDetails] = useState(false);
-  const choosing = step === 'level' && !busy;
-  const reel = useReel(active && !choosing && !typing, () => Math.floor(Math.random() * FEATURED.length));
+  const [considered, setConsidered] = useState<Level>('beginner');
+  const levelHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => chosenTopic.keep(''), []);
 
@@ -77,191 +65,137 @@ export function HomePage({ active, name, recent, busy, error, onCreate }: {
     setYear((v) => v || last.year);
     setLanguage((v) => (v === 'English' ? last.language : v));
   }, [last]);
+  const known = Boolean(last && field.trim() && year) && !details;
 
   useEffect(() => {
-    if (step === 'level') levelHeading.current?.focus();
+    if (step === 'level') levelHeading.current?.focus({ preventScroll: true });
   }, [step]);
+
+  usePose(busy ? 'turning' : step === 'level' ? NEARNESS[considered] : 'aside');
 
   function next(e: FormEvent) {
     e.preventDefault();
-    if (topic.trim().length >= 2) setStep('level');
+    if (topic.trim().length < 2) return;
+    setStep('level');
+    window.scrollTo(0, 0);
   }
 
-  async function create(chosen: Level) {
-    setLevel(chosen);
-    const created = await onCreate({ topic: topic.trim(), field: field.trim(), year, language, level: chosen });
+  async function create(level: Level) {
+    const created = await onCreate({ topic: topic.trim(), field: field.trim(), year, language, level });
     if (created) {
       setTopic('');
       setStep('topic');
-      setLevel(null);
     }
   }
 
-  const shot = choosing && level ? LEVEL_SHOT[level] : reel.show;
-  const scene: StageScene = busy ? { ...shot.scene, moods: { left: 'thinking', right: 'thinking' } } : shot.scene;
-  // Known from the last lesson, so only the topic is asked.
-  const known = Boolean(last && field.trim() && year) && !details;
-  const kept = Math.min(recent.length, 4);
-  // The student's own topics are not suggested again.
-  const ideas = useMemo(() => {
-    const known = new Set(recent.map((l) => l.topic.trim().toLowerCase()));
-    return FEATURED.filter((f) => !known.has(f.topic.toLowerCase()));
-  }, [recent]);
   const firstName = name.trim().split(/\s+/)[0].replace(/^./, (c) => c.toUpperCase());
 
-  function learn(chosen: string) {
-    setTopic(chosen);
-    reel.setIndex(FEATURED.findIndex((f) => f.topic === chosen));
-    if (field.trim() && year) setStep('level');
-    else document.getElementById('field')?.focus();
+  if (busy) {
+    return (
+      <section role="status" className={`flex-1 ${PAGE}`}>
+        <h1 className={`break-words ${TITLE}`}><OnSilk><Rise lines={['Preparing', busy.topic]} /></OnSilk></h1>
+        <p key={progress.step} className="settle mt-6 text-xl"><OnSilk>{DOING[progress.step]} A complete lesson takes one to two minutes.</OnSilk></p>
+        {progress.parts.length > 0 && (
+          <ol className="settle mt-6 max-w-2xl columns-1 gap-x-10 text-lg text-ink sm:columns-2 lg:w-[44vw]">
+            {progress.parts.map((part, i) => <li key={part} className="break-inside-avoid py-1 leading-snug"><OnSilk>{i + 1}. {part}</OnSilk></li>)}
+          </ol>
+        )}
+      </section>
+    );
+  }
+
+  if (step === 'level') {
+    return (
+      <section className={`flex-1 ${PAGE}`}>
+        <button type="button" className="quiet-link settle gap-2.5 self-start" onClick={() => setStep('topic')}>
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" /> Change topic
+        </button>
+        <h1 ref={levelHeading} tabIndex={-1} className={`mt-5 break-words !outline-none ${TITLE}`}>
+          <OnSilk><Rise lines={['How well do you', `know ${topic.trim()}?`]} /></OnSilk>
+        </h1>
+        {error && <div className="mt-7 max-w-xl"><Notice>{error}</Notice></div>}
+        <ul className="levels mt-8 max-w-2xl border-t border-ink/42 sm:mt-10 lg:w-[40vw]">
+          {LEVELS.map((l, i) => (
+            <li key={l.id} className="settle" style={{ animationDelay: `${0.35 + i * 0.09}s` }}>
+              <button
+                type="button"
+                onClick={() => create(l.id)}
+                onPointerEnter={() => setConsidered(l.id)}
+                onFocus={() => setConsidered(l.id)}
+                className="row-line flex w-full items-center justify-between gap-6 py-4 text-left"
+              >
+                <span className="shift">
+                  <span className="display block text-3xl sm:text-[2.5rem]">{l.label}</span>
+                  <span className="mt-1 block text-lg leading-snug text-ink">{l.feeling}</span>
+                </span>
+                <ArrowRight className="h-6 w-6 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
   }
 
   return (
     <>
-      <FilmHero
-        shot={{ cast: shot.cast, scene }}
-        onHold={reel.setHeld}
-        className="min-h-[calc(100svh-4rem)]"
-        caption={step === 'topic' && !busy && <ReelCaption reel={reel} onChoose={learn} />}
-      >
-        {busy ? (
-          <div role="status" className="step-in">
-            <h1 className="break-words text-5xl sm:text-6xl xl:text-7xl">Writing your story on {busy.topic}</h1>
-            <p className="mt-5 max-w-[38ch] text-xl">Finding the right people and the right place. This usually takes less than half a minute.</p>
-            <div className="working mt-9 max-w-xl rounded-full" />
-          </div>
-        ) : step === 'level' ? (
-          <div className="step-in">
-            <button type="button" className="btn-quiet -ml-3" onClick={() => { setStep('topic'); setLevel(null); }}>
-              <ArrowLeft className="h-5 w-5" aria-hidden="true" /> Change topic
-            </button>
-            <h1 ref={levelHeading} tabIndex={-1} className="mt-2 break-words text-4xl !outline-none sm:text-6xl">
-              How well do you know {topic.trim()}?
-            </h1>
-            {error && <div className="mt-6"><Notice>{error}</Notice></div>}
-            <ul className="mt-7 max-w-xl space-y-3">
-              {LEVELS.map((l) => {
-                const Icon = LEVEL_ICON[l.id];
-                const inside = (
-                  <>
-                    <Icon className="h-9 w-9 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                    <span className="flex-1 pl-12">
-                      <span className="display block text-3xl">{l.label}</span>
-                      <span className="mt-1 block text-lg leading-snug">{l.feeling}</span>
-                      <span className="block leading-snug">{l.promise}</span>
-                    </span>
-                    <ArrowRight className="h-7 w-7 shrink-0" aria-hidden="true" />
-                  </>
-                );
-                return (
-                  <li key={l.id}>
-                    <button
-                      type="button"
-                      onClick={() => create(l.id)}
-                      onPointerEnter={(e) => e.pointerType === 'mouse' && setLevel(l.id)}
-                      onFocus={() => setLevel(l.id)}
-                      className="level relative block w-full overflow-hidden rounded-xl bg-white text-left text-ink"
-                    >
-                      <span className="flex items-center px-6 py-4.5">{inside}</span>
-                      <span aria-hidden="true" className={`level-fill absolute inset-0 flex items-center px-6 py-4.5 ${LEVEL_COLOUR[l.id]}`}>{inside}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : (
-          <>
-            <p className="text-xl text-[#ffd27a]">{firstName ? `Hello, ${firstName}` : 'Hello'}</p>
-            <h1 className="mt-1 text-[min(2.5rem,9.8vw)] sm:text-[clamp(2.8rem,4.9vw,4.7rem)] !leading-none">
-              {['What do you want', 'to understand?'].map((words, i) => (
-                <span key={words} className="rise" style={{ '--i': i, '--wait': '250ms' } as CSSProperties}><span>{words}{' '}</span></span>
-              ))}
-            </h1>
-            <form onSubmit={next} className="mt-7 max-w-2xl" onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}>
-              <label htmlFor="topic" className="sr-only">Topic</label>
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:rounded-xl sm:bg-white sm:p-2">
-                <input
-                  id="topic"
-                  className="h-14 min-w-0 rounded-lg sm:flex-1 bg-white px-4 text-xl text-ink placeholder:text-ink-soft focus:outline-2 focus:outline-marigold sm:text-2xl"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  required
-                  minLength={2}
-                  maxLength={150}
-                  placeholder="Type any topic"
-                />
-                <button type="submit" className="btn-main order-last !min-h-14 whitespace-nowrap hover:!bg-ink hover:!text-white max-sm:hidden">
-                  Choose my level <ArrowRight className="h-5 w-5" aria-hidden="true" />
-                </button>
+      <section className={`min-h-[calc(100svh-6rem)] ${PAGE}`}>
+        {firstName && <p className="settle mb-3 text-xl sm:text-2xl"><OnSilk>Welcome, {firstName}</OnSilk></p>}
+        <h1 className={TITLE}><OnSilk><Rise lines={['What do you want', 'to understand?']} /></OnSilk></h1>
+        <form onSubmit={next} className="settle mt-7 max-w-3xl text-ink sm:mt-10 lg:w-[37vw]" style={{ animationDelay: '0.55s' }}>
+          <TopicLine value={topic} onChange={setTopic} action="Continue" />
+          {known ? (
+            <p className="mt-6 flex flex-wrap items-center gap-x-6 text-lg">
+              {[field, year, language].join(', ')}
+              <button type="button" className="quiet-link text-accent" onClick={() => setDetails(true)}>Change</button>
+            </p>
+          ) : (
+            <div className="mt-8 grid grid-cols-2 gap-x-8 gap-y-5">
+              <div className="col-span-2">
+                <label htmlFor="field" className="text-ink-soft">Field of study</label>
+                <PickOrType id="field" value={field} options={FIELDS} onChange={setField} maxLength={80} placeholder="Type or choose" />
               </div>
-              <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Topics to try">
-                {topicsFor(field).map((t) => (
-                  <button key={t} type="button" className="chip" onClick={() => setTopic(t)}>{t}</button>
-                ))}
-              </div>
-              {known ? (
-                <p className="mt-5 text-lg">
-                  {[field, year, language].join(', ')}
-                  <button type="button" className="btn-quiet ml-1 underline underline-offset-4" onClick={() => setDetails(true)}>Change</button>
-                </p>
-              ) : (
-                <div className="mt-6 grid grid-cols-2 gap-4 xl:grid-cols-[1.4fr_1fr_1.2fr]">
-                  <div className="col-span-2 xl:col-span-1">
-                    <label htmlFor="field" className="label w-fit"><GraduationCap className="h-5 w-5 text-marigold" aria-hidden="true" /> I study</label>
-                    <PickOrType id="field" value={field} options={FIELDS} onChange={setField} maxLength={80} placeholder="Type or pick" />
-                  </div>
-                  <label className="block">
-                    <span className="label"><CalendarDays className="h-5 w-5 text-marigold" aria-hidden="true" /> Year</span>
-                    <select className="field" value={year} onChange={(e) => setYear(e.target.value)} required>
-                      <option value="" disabled>Choose</option>
-                      {YEARS.map((y) => <option key={y}>{y}</option>)}
-                    </select>
-                  </label>
-                  <label className="block">
-                    <span className="label"><Languages className="h-5 w-5 text-marigold" aria-hidden="true" /> Explain in</span>
-                    <select className="field" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
-                      {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-                    </select>
-                  </label>
-                </div>
-              )}
-              <button type="submit" className="btn-main mt-6 !min-h-14 w-full !text-xl sm:hidden">
-                Choose my level <ArrowRight className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </form>
-          </>
-        )}
-      </FilmHero>
-
-      {step === 'topic' && !busy && (
-        <section className="grid gap-x-5 gap-y-12 bg-story-wash px-5 py-14 sm:px-10 sm:py-16 lg:grid-cols-4">
-          {recent.length > 0 && (
-            <Row count={kept} title="Continue learning" more={recent.length > 4 && <a href="#/history" className="text-link whitespace-nowrap">See all {recent.length}</a>}>
-              {recent.slice(0, 4).map((l) => <li key={l.id}><LessonPoster saved={l} /></li>)}
-            </Row>
+              <label className="block">
+                <span className="text-ink-soft">Year</span>
+                <select className="field" value={year} onChange={(e) => setYear(e.target.value)} required>
+                  <option value="" disabled>Choose</option>
+                  {YEARS.map((y) => <option key={y}>{y}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-ink-soft">Language</span>
+                <select className="field" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
+                  {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                </select>
+              </label>
+            </div>
           )}
-          {/* Fills the row beside the lessons, or a row of its own. */}
-          <Row count={kept % 4 ? 4 - kept : 4} title={recent.length ? 'Try next' : 'Start with one of these'}>
-            {ideas.slice(0, kept % 4 ? 4 - kept : 4).map((f) => (
-              <li key={f.topic}><TopicPoster idea={f} onChoose={() => { learn(f.topic); window.scrollTo(0, 0); }} /></li>
-            ))}
-          </Row>
+        </form>
+      </section>
+
+      {recent.length > 0 && (
+        <section className="opening bg-blush px-6 py-16 text-accent sm:px-12 sm:py-24 xl:px-20">
+          <div className="flex items-baseline justify-between gap-6">
+            <h2 className="text-4xl sm:text-5xl">Your lessons</h2>
+            {recent.length > 4 && <a href="#/history" className="quiet-link">See all {recent.length}</a>}
+          </div>
+          <ul className="levels mt-8 border-t border-ink/42">
+            {recent.slice(0, 4).map((l) => {
+              const best = Math.max(...l.tests.map((t) => t.score));
+              return (
+                <li key={l.id}>
+                  <a href={`#/lesson/${l.id}`} className="row-line grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 py-5 sm:grid-cols-[2fr_1fr_1fr_auto]">
+                    <span className="display shift break-words text-2xl sm:text-3xl">{l.lesson.title}</span>
+                    <span className="text-lg text-ink max-sm:order-1">{LEVELS.find((x) => x.id === l.level)?.label}</span>
+                    <span className="text-lg tabular-nums text-ink max-sm:order-2 max-sm:text-right">{l.tests.length ? `Test ${best}/${TEST_MARKS}` : 'Test not taken'}</span>
+                    <ArrowRight className="h-5 w-5 max-sm:hidden" strokeWidth={1.5} aria-hidden="true" />
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
     </>
-  );
-}
-
-/** Posters under a title, `count` columns wide on a large screen. */
-function Row({ count, title, more, children }: { count: number; title: string; more?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex flex-col lg:[grid-column:span_var(--n)]" style={{ '--n': count } as CSSProperties}>
-      <div className="flex items-baseline justify-between gap-4">
-        <h2 className="text-4xl">{title}</h2>
-        {more}
-      </div>
-      <ul className="mt-6 grid flex-1 gap-5 sm:grid-cols-2 lg:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]">{children}</ul>
-    </div>
   );
 }

@@ -16,10 +16,15 @@ import {
   MOODS,
   PROPS,
   TEST_MARKS,
+  VISUALS,
   type Language,
   type Lesson,
   type Level,
+  type Link,
+  type Part,
   type TestQuestion,
+  type Visual,
+  type VisualKind,
 } from './src/types/samjo.ts';
 import { shuffled, varietyBrief, type Told } from './plots.ts';
 
@@ -31,7 +36,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
-const MODELS = [...new Set([GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.5-flash'])];
+const MODELS = [...new Set([GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'])];
 const FIREBASE_PROJECT_ID: string = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8'),
 ).projectId;
@@ -158,6 +163,8 @@ function generate<T>(
   config: Record<string, unknown>,
   patienceMs: number,
   parse: (raw: string) => T,
+  // How hard the backup models think. The main model decides for itself.
+  thinking = ThinkingLevel.LOW,
 ): Promise<T> {
   const ai = getAiClient();
   const queue = modelQueue();
@@ -196,8 +203,7 @@ function generate<T>(
           config: {
             ...config,
             abortSignal: abort.signal,
-            // The lighter backup models follow the lesson rules better with a little thinking.
-            ...(model !== MODELS[0] && { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }),
+            ...(model !== MODELS[0] && { thinkingConfig: { thinkingLevel: thinking } }),
           },
         })
         .then((response) => {
@@ -232,18 +238,24 @@ function generate<T>(
   });
 }
 
-function sendAiError(res: Response, err: unknown) {
+function aiError(err: unknown): { status: number; error: string } {
   console.error('AI request failed:', err);
   const raw = err instanceof Error ? err.message : String(err);
   if (raw === 'MISSING_GEMINI_API_KEY') {
-    res.status(503).json({ error: 'The AI key is missing. Add GEMINI_API_KEY to .env and restart the server.' });
-  } else if (/API_KEY_INVALID|PERMISSION_DENIED|403/.test(raw)) {
-    res.status(503).json({ error: 'The AI key was rejected. Check GEMINI_API_KEY in .env.' });
-  } else if (/RESOURCE_EXHAUSTED|429/.test(raw)) {
-    res.status(429).json({ error: 'SAMJO is busy right now. Wait a minute and try again.' });
-  } else {
-    res.status(502).json({ error: 'SAMJO could not finish that. Please try again.' });
+    return { status: 503, error: 'The AI key is missing. Add GEMINI_API_KEY to .env and restart the server.' };
   }
+  if (/API_KEY_INVALID|PERMISSION_DENIED|403/.test(raw)) {
+    return { status: 503, error: 'The AI key was rejected. Check GEMINI_API_KEY in .env.' };
+  }
+  if (/RESOURCE_EXHAUSTED|429/.test(raw)) {
+    return { status: 429, error: 'SAMJO is busy right now. Wait a minute and try again.' };
+  }
+  return { status: 502, error: 'SAMJO could not finish that. Please try again.' };
+}
+
+function sendAiError(res: Response, err: unknown) {
+  const { status, error } = aiError(err);
+  res.status(status).json({ error });
 }
 
 /* ---------- Input and output cleaning ---------- */
@@ -289,8 +301,47 @@ function readTold(value: unknown): Told[] {
     }));
 }
 
-/** Guarantees that whatever the AI returns can be drawn. Throws if the lesson is unusable. */
-function cleanLesson(raw: any, topic: string): Lesson {
+const strings = (v: unknown, count: number, max: number) =>
+  (Array.isArray(v) ? v : []).map((x) => text(x, max)).filter(Boolean).slice(0, count);
+
+/** The AI counts items from 1. Drops links that lead nowhere. */
+const cleanLinks = (value: unknown, count: number): Link[] =>
+  list(value)
+    .map((l) => ({ from: Number(l.from) - 1, to: Number(l.to) - 1, label: text(l.label, 60) }))
+    .filter((l) => [l.from, l.to].every((n) => Number.isInteger(n) && n >= 0 && n < count) && l.from !== l.to)
+    .slice(0, 14);
+
+type Outline = Pick<Lesson, 'title' | 'conciseTakeaway'> &
+  Required<Pick<Lesson, 'relations' | 'uses'>> & {
+    parts: Pick<Part, 'title' | 'covers'>[];
+    definition: string;
+    body: string[];
+    keyPoints: string[];
+  };
+
+function cleanOutline(raw: any, topic: string): Outline {
+  const parts = list(raw?.parts)
+    .map((p) => ({ title: text(p.title, 90), covers: strings(p.covers, 8, 160) }))
+    .filter((p) => p.title && p.covers.length)
+    .slice(0, MAX_PARTS);
+  const outline = {
+    title: text(raw?.title, 120) || topic,
+    definition: text(raw?.definition, 600),
+    body: strings(raw?.body, 3, 1200),
+    parts,
+    relations: cleanLinks(raw?.relations, parts.length),
+    keyPoints: strings(raw?.keyPoints, 8, 260),
+    uses: strings(raw?.uses, 5, 260),
+    conciseTakeaway: text(raw?.takeaway, 300),
+  };
+  if (parts.length < MIN_PARTS || !outline.definition || !outline.body.length || !outline.conciseTakeaway) {
+    throw new Error('Incomplete plan from AI');
+  }
+  return outline;
+}
+
+/** Guarantees that whatever the AI returns can be put on the stage: one scene for every part. */
+function cleanStory(raw: any, parts: number): Pick<Lesson, 'characters' | 'scenes'> {
   const characters = list(raw?.characters)
     .slice(0, 2)
     .map((c, i) => ({
@@ -301,7 +352,7 @@ function cleanLesson(raw: any, topic: string): Lesson {
   if (characters.length < 2) characters.push({ name: 'Aman', look: 'boy' });
 
   const scenes = list(raw?.scenes)
-    .slice(0, 5)
+    .slice(0, parts)
     .map((s) => ({
       backdrop: pick(s.backdrop, BACKDROPS, 'home'),
       action: pick(s.action, ACTIONS, 'show'),
@@ -317,36 +368,84 @@ function cleanLesson(raw: any, topic: string): Lesson {
       link: {
         story: text(s.storyPart, 120),
         concept: text(s.conceptPart, 120),
-        why: text(s.why, 300),
+        why: text(s.why, 400),
       },
     }))
-    .filter((s) => s.narration);
+    .filter((s) => s.narration && s.link.story && s.link.concept && s.link.why);
+  if (scenes.length !== parts) throw new Error(`${scenes.length} scenes for ${parts} parts`);
+  return { characters, scenes };
+}
 
-  const howItWorks = list(raw?.howItWorks)
-    .slice(0, 5)
-    .map((s) => ({ title: text(s.title, 80), detail: text(s.detail, 400) }))
-    .filter((s) => s.title && s.detail);
-
-  const strings = (v: unknown, count: number, max: number) =>
-    (Array.isArray(v) ? v : []).map((x) => text(x, max)).filter(Boolean).slice(0, count);
-
-  const lesson: Lesson = {
-    title: text(raw?.title, 120) || topic,
-    characters,
-    scenes,
-    howItWorks,
-    explanation: {
-      definition: text(raw?.definition, 500),
-      body: strings(raw?.body, 3, 900),
-      keyPoints: strings(raw?.keyPoints, 4, 220),
-      example: text(raw?.example, 900),
-    },
-    conciseTakeaway: text(raw?.takeaway, 300),
+/** Null when the picture could not be drawn from what the AI sent. */
+function cleanVisual(v: any): Visual | null {
+  const items = list(v?.items)
+    .map((i) => ({ label: text(i.label, 70), detail: text(i.detail, 260) }))
+    .slice(0, 10);
+  const columns = strings(v?.columns, 6, 80);
+  const number = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
+  const visual: Visual = {
+    kind: pick(v?.kind, VISUALS, 'flow'),
+    title: text(v?.title, 120),
+    caption: text(v?.caption, 400),
+    items,
+    links: cleanLinks(v?.links, items.length),
+    columns,
+    rows: list(v?.rows)
+      .map((r) => ({ cells: (Array.isArray(r.cells) ? r.cells : []).map((c: unknown) => text(c, 260)) }))
+      .filter((r) => r.cells.length === columns.length && r.cells.some(Boolean))
+      .slice(0, 12),
+    xLabel: text(v?.xLabel, 60),
+    yLabel: text(v?.yLabel, 60),
+    series: list(v?.series)
+      .map((s) => ({
+        name: text(s.name, 50),
+        points: list(s.points)
+          .filter((p) => number(p.x) && number(p.y))
+          .map((p) => ({ x: p.x, y: p.y }))
+          .sort((a, b) => a.x - b.x)
+          .slice(0, 40),
+      }))
+      .filter((s) => s.points.length > 1)
+      .slice(0, 3),
+    bars: list(v?.bars)
+      .filter((b) => number(b.value) && b.value >= 0 && b.label)
+      .map((b) => ({ label: text(b.label, 60), value: b.value }))
+      .slice(0, 8),
   };
-  if (scenes.length < 3 || howItWorks.length < 2 || !lesson.explanation.definition) {
-    throw new Error('Incomplete lesson from AI');
+  const { kind, links, rows, series, bars } = visual;
+  const drawable =
+    kind === 'table' ? columns.length > 1 && rows.length > 1
+    : kind === 'line' ? series.length > 0
+    : kind === 'bars' ? bars.length > 1 && bars.some((b) => b.value > 0)
+    : items.length > 1 && items.every((i) => i.label) && (links.length > 0 || (kind !== 'network' && kind !== 'tree'));
+  return drawable ? visual : null;
+}
+
+function cleanPart(p: any, planned: Outline['parts'][number]): Part {
+  const part: Part = {
+    ...planned,
+    explanation: strings(p?.explanation, 6, 1400),
+    terms: list(p?.terms)
+      .map((t) => ({ term: text(t.term, 70), meaning: text(t.meaning, 300) }))
+      .filter((t) => t.term && t.meaning)
+      .slice(0, 6),
+    formula: text(p?.formula, 1500),
+    visuals: list(p?.visuals).map(cleanVisual).filter((v) => v !== null).slice(0, 3),
+    example: text(p?.example, 1000),
+    worked: {
+      problem: text(p?.worked?.problem, 800),
+      steps: strings(p?.worked?.steps, 10, 700),
+      result: text(p?.worked?.result, 500),
+    },
+    connection: text(p?.connection, 500),
+    mistake: text(p?.mistake, 500),
+  };
+  if (!part.worked.steps.length) part.worked = { problem: '', steps: [], result: '' };
+  const length = part.explanation.join(' ').length;
+  if (length < 1000 || !part.visuals.length || !part.example) {
+    throw new Error(`Too little from AI on ${planned.title}: ${length} characters, ${part.visuals.length} pictures`);
   }
-  return lesson;
+  return part;
 }
 
 /** Extra questions asked for, because the check below drops some. */
@@ -393,23 +492,45 @@ const arrayOf = (items: unknown, minItems: number, maxItems: number) => ({
   maxItems: String(maxItems),
 });
 
-/** The language is repeated on every field: the lighter models otherwise drift into English. */
-function lessonSchema(language: Language) {
-  const S = { type: Type.STRING, description: `Written in ${language}` };
+const MIN_PARTS = 5;
+const MAX_PARTS = 8;
+
+/* The language is repeated on every field: the lighter models otherwise drift into English. */
+const written = (language: Language) => ({ type: Type.STRING, description: `Written in ${language}` });
+const NUMBER = { type: Type.INTEGER };
+
+function outlineSchema(language: Language) {
+  const S = written(language);
+  return object({
+    // Not shown to anyone. Listing everything first is what stops the plan from leaving things out.
+    syllabus: arrayOf({ type: Type.STRING, description: 'One idea a complete textbook chapter on this topic teaches, in English' }, 8, 30),
+    title: { type: Type.STRING },
+    definition: S,
+    body: arrayOf(S, 2, 3),
+    parts: arrayOf(object({ title: S, covers: arrayOf(S, 4, 8) }), MIN_PARTS, MAX_PARTS),
+    relations: arrayOf(object({ from: NUMBER, to: NUMBER, label: S }), 3, 10),
+    keyPoints: arrayOf(S, 5, 8),
+    uses: arrayOf(S, 3, 5),
+    takeaway: S,
+  });
+}
+
+function storySchema(language: Language, parts: number) {
+  const S = written(language);
   return object({
     // Not shown to anyone. Deciding this first is what makes the light models vary the scenes.
     plan: object({
       situation: { type: Type.STRING, description: 'The chosen situation, adapted to the topic, in one English sentence' },
-      places: arrayOf({ ...oneOf(BACKDROPS), description: 'A different place each time, in story order' }, 3, 4),
-      props: arrayOf({ ...oneOf(PROPS), description: 'A different object each time, in story order' }, 3, 4),
+      mirrors: arrayOf({ type: Type.STRING, description: 'What happens in the story that behaves like this part of the topic, in English' }, parts, parts),
+      places: arrayOf({ ...oneOf(BACKDROPS), description: 'A different place each time, in story order' }, 3, 5),
+      props: arrayOf({ ...oneOf(PROPS), description: 'A different object each time, in story order' }, 3, 6),
     }),
-    title: { type: Type.STRING },
     characters: arrayOf(object({ name: S, look: oneOf(LOOKS) }), 2, 2),
     scenes: arrayOf(
       object({
         backdrop: oneOf(BACKDROPS),
         narration: S,
-        speaker: { type: Type.INTEGER },
+        speaker: NUMBER,
         line: S,
         leftMood: oneOf(MOODS),
         rightMood: oneOf(MOODS),
@@ -420,15 +541,52 @@ function lessonSchema(language: Language) {
         conceptPart: S,
         why: S,
       }),
-      4,
-      5,
+      parts,
+      parts,
     ),
-    howItWorks: arrayOf(object({ title: S, detail: S }), 3, 5),
-    definition: S,
-    body: arrayOf(S, 1, 2),
-    keyPoints: arrayOf(S, 3, 4),
-    example: { type: Type.STRING },
-    takeaway: S,
+  });
+}
+
+function partSchema(language: Language) {
+  const S = written(language);
+  const plain = { type: Type.STRING };
+  const value = { type: Type.NUMBER };
+  // No limits on the lists: this many of them inside each other is more than Gemini accepts. cleanPart sees to them.
+  const many = (items: unknown) => ({ type: Type.ARRAY, items });
+  const items = many(object({ label: S, detail: S }));
+  /** Every kind asks for exactly the fields it is drawn from. With all fields optional, some came back empty. */
+  const visual = (kinds: VisualKind[], fields: Record<string, unknown>) => object({ kind: oneOf(kinds), title: S, ...fields, caption: S });
+  return object({
+    explanation: many(S),
+    terms: many(object({ term: plain, meaning: S })),
+    formula: plain,
+    // Not shown to anyone. Deciding where each idea is shown is what makes the pictures complete.
+    visualPlan: many(object({ idea: plain, picture: oneOf(VISUALS) })),
+    visuals: many({
+      anyOf: [
+        visual(['flow', 'cycle', 'layers', 'timeline'], { items }),
+        visual(['network', 'tree'], { items, links: many(object({ from: NUMBER, to: NUMBER, label: S })) }),
+        visual(['table'], { columns: many(S), rows: many(object({ cells: many(S) })) }),
+        visual(['line'], { xLabel: S, yLabel: S, series: many(object({ name: S, points: many(object({ x: value, y: value })) })) }),
+        visual(['bars'], { yLabel: S, bars: many(object({ label: S, value })) }),
+      ],
+    }),
+    example: S,
+    worked: object({ problem: S, steps: many(S), result: S }),
+    connection: S,
+    mistake: S,
+  });
+}
+
+function reviewSchema(parts: number) {
+  const plain = { type: Type.STRING };
+  // The first answers are only there to make the examiner look closely before judging.
+  return object({
+    parts: arrayOf(
+      object({ number: NUMBER, recalculated: plain, missing: plain, problems: { type: Type.ARRAY, items: plain } }),
+      parts,
+      parts,
+    ),
   });
 }
 
@@ -450,9 +608,9 @@ function testSchema(language: Language) {
 }
 
 const LEVEL_GUIDE: Record<Level, string> = {
-  beginner: `BEGINNER. The student has never met this topic. Use the simplest daily-life story (food, travel, sport, shops, neighbours, work). No jargon in the story. In howItWorks and the explanation, introduce at most 3 technical words and explain each in plain words the moment it appears.`,
-  intermediate: `INTERMEDIATE. The student has heard of the topic but it is fuzzy. Use a daily-life story that mirrors the real mechanism closely. In howItWorks and the explanation, use the proper terms, each briefly explained, and clear up the most common confusion.`,
-  expert: `MASTER. The student already knows the topic and wants exact clarity. Tell an everyday-life story, brief and precise, that mirrors the subtle part people get wrong. In howItWorks and the explanation, be rigorous: exact terms, conditions, edge cases, and formula or complexity where relevant. Do not re-teach basics.`,
+  beginner: `BEGINNER. The student has never met this topic. Assume no background: build every idea from something familiar, in plain words, and explain each technical word the moment it appears. Simple language, but the whole topic: never leave a part out because it is hard.`,
+  intermediate: `INTERMEDIATE. The student has heard of the topic but it is fuzzy. Use the proper terms, each briefly explained, show exactly how the mechanism works, and clear up the common confusions.`,
+  expert: `MASTER. The student knows the topic and wants the exact concept. Be rigorous: precise definitions, conditions, derivations or proofs in short form, edge cases, limits, and formula or complexity where relevant.`,
 };
 
 const SCRIPTS: Partial<Record<Language, RegExp>> = {
@@ -469,7 +627,7 @@ const SCRIPTS: Partial<Record<Language, RegExp>> = {
 
 function languageRule(language: Language): string {
   if (language === 'English') return 'Write everything in simple English.';
-  return `LANGUAGE (strict): write EVERY text field as full ${language} sentences in ${language} script: narration, line, propLabel, storyPart, conceptPart, why, howItWorks title and detail, definition, body, keyPoints, takeaway. Never write a whole sentence in English. Only the names of technical terms may stay in English, inside a ${language} sentence. Enum values stay in English.`;
+  return `LANGUAGE (strict): write EVERY text field as full ${language} sentences in ${language} script, including titles, labels inside diagrams, table cells, captions and steps. Never write a whole sentence in English. Code and formulas stay as they are. Only the names of technical terms may stay in English, inside a ${language} sentence. Enum values stay in English.`;
 }
 
 /** Rejects an answer that slipped into English, so another model gets a try. */
@@ -485,43 +643,88 @@ function checkLanguage(parts: string[], language: Language) {
   }
 }
 
-const LESSON_RULES = `You are SAMJO, a warm teacher who makes any concept easy using a short illustrated story.
+const STYLE_RULES = `STYLE
+- Clear and accurate. Every fact, number and formula must be correct: work each calculation out again before writing its result.
+- Plain text: no markdown, no LaTeX, no emojis, no filler. Write formulas with ordinary characters such as x², √, ×, →, ≤, Δ, H₂O.`;
+
+const OUTLINE_RULES = `You are SAMJO, an expert teacher planning a COMPLETE lesson. A student who finishes it must understand the whole topic and be able to answer any normal exam question on it, without another book.
+
+- syllabus: first list every idea a good textbook chapter on this topic teaches at the student's level: what it is, why it exists or what problem it solves, its components or types, how it works step by step, the conditions, rules, laws or formulas, variations, special cases and comparisons, the standard problem types set in exams, advantages and limits, real uses. For Ohm's law, for example, that includes resistors in series and in parallel.
+- parts: group the WHOLE syllabus into ${MIN_PARTS} to ${MAX_PARTS} parts, in the order they should be learned. Every syllabus idea must be in the covers of exactly one part. A narrow topic needs ${MIN_PARTS} parts, a normal one 6 to ${MAX_PARTS}. Every method, algorithm, law, stage or type that has its own procedure gets its own part: never squeeze two of them into one ("Deadlock prevention" and "Deadlock avoidance" are two parts). If the topic is a whole subject, the parts are its main branches.
+  title: at most 7 words, the real name of that part. Never "Introduction", "Conclusion" or "Summary".
+  covers: the 4-8 exact ideas taught there, each 2-12 words. Name the actual members: "Mutual exclusion", "Hold and wait", not "the conditions".
+- relations: how the parts depend on each other. from and to are part numbers, counting from 1. label: 1-4 words that read from the first part to the second, such as "is prevented by", "produces", "is needed for". Every part appears at least once.
+- definition: one exact sentence a student could write in an exam.
+- body: 2-3 paragraphs of 50-80 words that give the big picture: what problem this solves, the core idea, and how the parts fit together.
+- keyPoints: 5-8 facts to revise before an exam, one full sentence each, together touching every part.
+- uses: 3-5 specific real uses, each naming a real product, place, industry or event and what the topic does there.
+- takeaway: one memorable sentence.
+- If the topic is misspelled, teach the obvious intended one and use the right spelling in title. title is the clean topic name only, with its usual capitals and punctuation, such as "Newton's Laws of Motion".
+
+${STYLE_RULES}`;
+
+const PART_RULES = `You are SAMJO, an expert teacher writing one part of a complete lesson. The plan of the whole lesson is given. Write ONLY the part you are asked for, in full depth.
+
+- explanation: 4-6 paragraphs of 50-100 words. Teach EVERY idea in the covers of that part: what it is, WHY it is so, and HOW it works step by step, cause leading to effect. Say when a rule holds, when it does not, and how to read the result. A sentence that only names an idea does not teach it. Do not repeat what belongs to other parts.
+- terms: the technical words this part introduces, each with a plain meaning.
+- formula: the formula, reaction, syntax or short code this part needs, with what each symbol means. Otherwise an empty string.
+- example: a specific real-world example of THIS part, 40-90 words, with names and numbers. It must really exist or have happened: a known product, place, person, experiment or event, or an ordinary situation described as such. Never an invented person or invented figures presented as fact. Say what in the example corresponds to what in the topic.
+- worked: whenever the part has anything to calculate, trace, derive, classify or decide, one full worked problem with concrete values, every step with its reason, and the result. Use a problem of the size an exam would ask, with values that are realistic in nature and practice, so that the result is too. Track every quantity from step to step: the totals must add up, and no step may contradict another. In history, law, literature and similar subjects, never make up statistics to calculate with: use a typical exam question instead, answered step by step from real facts (causes, evidence, judgement). If there is truly nothing to work out, an empty problem, no steps and an empty result.
+- connection: 1-2 sentences on how this part follows from, or leads to, other parts, naming them.
+- mistake: the most common misunderstanding of this part, and the correct idea.
+
+- visualPlan: not shown to the student. For each idea in the covers, the kind of picture that will show it.
+
+VISUALS: the student should understand the part from its pictures alone. Give 2 or 3 for the part. Together they must show ALL the ideas in its covers, with the real names and values from the topic, not a selection. Never a picture that only repeats headings. When there is a worked example, one picture shows its real values: the state at every step, the graph, or the curve. Choose the kind that shows the real structure:
+- flow: steps in order. items = 4-9 steps, none skipped, with the decisions and what follows from each. label: the step, at most 5 words. detail: what happens in it and why, one sentence.
+- cycle: steps that return to the start. items like flow.
+- network: things that act on each other, such as states, circuits, systems, food webs, graphs. 4-8 items = the things, links = ALL the arrows between them. Show the case that matters most, complete: if the idea is a loop, the arrows must close the loop. label of a link: 1-3 words saying what passes or happens. label of an item: at most 3 words.
+- tree: types, or parts inside parts. The first item is the root. links go from parent to child, each child has one parent, and the label of a link is an empty string. detail: what marks out that type.
+- layers: levels on top of each other. items from top to bottom.
+- timeline: events. label: the date or stage. detail: what happened.
+- table: comparisons, properties, truth tables, or the values at each step of a trace. At least 3 rows, one for every member or step, none left out. Every row with one cell for each column.
+- line: how one quantity changes with another. 1-3 series, 6-20 points each, calculated from the real formula or well-known data, with xLabel and yLabel including units.
+- bars: sizes to compare. Real values, never negative, with yLabel giving the unit.
+Links count items from 1. Use a different kind for each visual. caption: one or two sentences on what to notice and what it proves.
+
+${STYLE_RULES}`;
+
+const STORY_RULES = `You are SAMJO, a warm teacher who makes any concept easy using an illustrated story. The parts of the topic are given.
 
 STORY (scenes)
-- 4 or 5 scenes telling ONE connected story with the same two characters: a real problem with something at stake, what they try, a turn they did not expect, how it resolves. Common Indian life, with people who have jobs, plans and opinions. Never silly or babyish.
+- Exactly one scene for each part, in the same order. Scene 1 mirrors part 1, scene 2 mirrors part 2, and so on. Together the scenes mirror the WHOLE topic.
+- ONE connected story with the same two characters: a real problem with something at stake, what they try, a turn they did not expect, how it resolves. Common Indian life, with people who have jobs, plans and opinions. Never silly or babyish.
 - Never write the default story of two friends passing a note, a letter or a box at home.
 - characters[0] stands on the left, characters[1] on the right.
-- narration: 1-2 short sentences, at most 30 words.
-- line: what the speaker says, at most 12 words, natural speech. speaker is 0 or 1.
-- At EVERY level, including Master, this is a real story about people and everyday objects (work, food, travel, sport, shops, neighbours). narration, line and propLabel must contain NO technical words from the topic. Bad: "The MMU translates the address." Good: "Priya checks the register to find which shelf holds the file."
-- The story must truly behave like the concept.
+- narration: 2 short sentences, at most 40 words.
+- line: what the speaker says, at most 14 words, natural speech. speaker is 0 or 1.
+- This is a real story about people and everyday objects (work, food, travel, sport, shops, neighbours). narration, line and propLabel must contain NO technical words from the topic. Bad: "The MMU translates the address." Good: "Priya checks the register to find which shelf holds the file."
+- What happens in each scene must truly behave like its part: the same causes, the same results.
 
 DRAWING each scene (it is animated on a small stage)
-- backdrop: must be the place the narration describes. Set the story only in places from the backdrop list. Decide plan first: 3 or 4 different places and 3 or 4 different props. The scenes must use all of them, so the story travels, and the narration says how it got there. Two scenes in a row never share both place and prop.
+- backdrop: must be the place the narration describes. Set the story only in places from the backdrop list. Decide plan first: 3 to 5 different places and at least 3 different props. The scenes must use all of them, so the story travels, and the narration says how it got there. Two scenes in a row never share both place and prop.
 - The prop must be something the narration mentions.
 - prop: the object that matters most in that scene. propLabel: its name in the story, 1-3 words.
 - action: how the prop moves. Pick the one that matches what is happening:
   show = just look at it; give = passes from left person to right person; stack = piles up one on another; queue = things move along in a line; split = one becomes many; combine = many become one; loop = goes round and round; block = is stopped by a barrier; grow = gets bigger; choose = one is picked out of several.
-- Use a different action in every scene, and at least 3 different props in a lesson.
+- Use a different action in every scene.
 - characters: choose looks that fit the roles. girl and boy are college students, woman and man are working adults, elder is an older man.
 
-LINK each scene to the topic
-- storyPart: the thing or event in this scene (2-6 words). conceptPart: exactly what it stands for in the real topic (2-6 words). why: one sentence, at most 25 words, on why they match.
-
-HOW IT WORKS
-- 3-5 steps of the real topic, in order. title at most 6 words, detail at most 2 short sentences.
-
-EXPLANATION (the real topic, no story)
-- definition: one clear, correct sentence a student could write in an exam.
-- body: 1-2 short paragraphs, at most 60 words each.
-- keyPoints: 3-4 points, one line each.
-- example: a short formula, code snippet or worked example ONLY if the topic truly needs it, otherwise an empty string.
-- takeaway: one memorable sentence.
+LINK each scene to its part
+- storyPart: the thing or event in this scene (2-6 words). conceptPart: exactly what it stands for in that part (2-6 words). why: 1-2 sentences, at most 40 words, on how they behave the same way.
 
 STYLE
-- Short, clear, accurate. Facts must be correct. No filler, no emojis, no markdown.
-- If the topic is broad, teach its core idea. If it is misspelled, teach the obvious intended topic and use the right spelling in title.
-- title is the clean topic name only.`;
+- No filler, no emojis, no markdown.`;
+
+const REVIEW_RULES = `You are a strict subject examiner checking a lesson before students see it. The plan says what each part must cover. For every part, check:
+1. Is each idea in its covers really explained, not just named?
+2. Are all facts, formulas, calculations and worked results right? Recalculate them. Are the given values and the results of a realistic size? Is a person, event or figure in the example invented but told as real? That is a defect.
+3. Do its pictures show all its ideas, with correct arrows, order and values, agreeing with the text?
+Go through ALL parts in order and give for each:
+- number: the number of the part.
+- recalculated: work out the worked example and the numbers in the example and pictures again yourself, from the given values, and write down what you get for each. If there are no numbers, name the least certain fact and say whether it is right.
+- missing: the ideas of its covers that are only named, or that no picture shows.
+- problems: every real defect that would leave a student with a gap or a wrong idea, each with the correct content, in one or two English sentences. Not style, wording or length. An empty list for a good part.`;
 
 const TEST_LEVEL: Record<Level, string> = {
   beginner: 'BEGINNER: the basic idea in plain words, few technical terms.',
@@ -531,7 +734,7 @@ const TEST_LEVEL: Record<Level, string> = {
 
 const TEST_RULES = `You are SAMJO, a careful examiner. Write a short multiple-choice test on the topic a student has just learned.
 
-- ${TEST_MARKS + SPARE} questions, from easy to hard. Every question checks a different idea.
+- ${TEST_MARKS + SPARE} questions, from easy to hard. Every question checks a different idea, and together they cover every part of the lesson.
 - Test the real topic. Never ask about the characters, places, events or comparisons of the story, and never mention "the lesson" in a question or in why.
 - Ask only what the lesson below taught, or what follows directly from it. At least 4 questions must need understanding or applying the idea to a small new situation, not remembering a phrase.
 - question: one clear sentence, at most 30 words, that makes sense on its own. No "which is NOT" questions.
@@ -581,6 +784,131 @@ async function checkTest(topic: string, questions: TestQuestion[]): Promise<Test
   });
 }
 
+/** Pictures with too little in them to teach anything. The examiner overlooks these, so they are counted. */
+function thinPictures({ visuals }: Part): string[] {
+  const thin = visuals.filter(
+    ({ kind, items, links, rows }) =>
+      (kind === 'table' && rows.length < 3) ||
+      ((kind === 'flow' || kind === 'timeline') && items.length < 4) ||
+      (kind === 'cycle' && items.length < 3) ||
+      (kind === 'network' && (items.length < 4 || links.length < items.length)),
+  );
+  return thin.map(
+    (v) =>
+      `The ${v.kind} "${v.title}" shows too little to teach the idea. Show the complete case with every member, step, value and arrow, or choose a kind of picture that has more to show.`,
+  );
+}
+
+/** What the reviewer and the chapter writers are shown of the plan. */
+const planText = (parts: Outline['parts']) =>
+  parts.map((p, i) => `${i + 1}. ${p.title}. Covers: ${p.covers.join('; ')}`).join('\n');
+
+/**
+ * A whole topic does not fit in one good answer, so a lesson is made in four steps: plan everything the topic
+ * contains, write the parts and the story side by side, have the parts examined, and rewrite the ones that failed.
+ */
+async function writeLesson(
+  brief: string,
+  topic: string,
+  language: Language,
+  variety: string,
+  progress: (step: { step: 'write' | 'check'; parts: string[] }) => void,
+): Promise<Lesson> {
+  const json = (systemInstruction: string, responseSchema: unknown) => ({
+    systemInstruction,
+    responseMimeType: 'application/json',
+    responseSchema,
+  });
+
+  const outline = await generate(
+    brief,
+    json(OUTLINE_RULES, outlineSchema(language)),
+    14_000,
+    (raw) => {
+      const cleaned = cleanOutline(JSON.parse(raw), topic);
+      checkLanguage([cleaned.definition, cleaned.body.join(' '), cleaned.keyPoints.join(' ')], language);
+      return cleaned;
+    },
+    ThinkingLevel.HIGH,
+  );
+  const { parts: planned, relations, uses, title, conciseTakeaway, definition, body, keyPoints } = outline;
+  const titles = planned.map((p) => p.title);
+  progress({ step: 'write', parts: titles });
+  const plan = `${brief}\n\nPLAN of the whole lesson "${title}":\n${planText(planned)}`;
+
+  // Each part gets a request of its own. Together in one answer, all of them come out shallow.
+  const writePart = (i: number, extra = '') =>
+    generate(
+      `${plan}\n\nWrite part ${i + 1}, "${titles[i]}", only.${extra}`,
+      // The limit stops an answer that has started to repeat itself.
+      { ...json(PART_RULES, partSchema(language)), maxOutputTokens: 20_000 },
+      25_000,
+      (raw) => {
+        const cleaned = cleanPart(JSON.parse(raw), planned[i]);
+        checkLanguage([cleaned.explanation.join(' ')], language);
+        return cleaned;
+      },
+      ThinkingLevel.HIGH,
+    );
+
+  const [story, ...parts] = await Promise.all([
+    generate(
+      `${plan}\n\n${variety}\n\nWrite the story in exactly ${planned.length} scenes, one for each part.`,
+      json(STORY_RULES, storySchema(language, planned.length)),
+      25_000,
+      (raw) => {
+        const cleaned = cleanStory(JSON.parse(raw), planned.length);
+        checkLanguage([cleaned.scenes.map((s) => s.narration + s.link.why).join(' ')], language);
+        return cleaned;
+      },
+      ThinkingLevel.MEDIUM,
+    ),
+    ...planned.map((_, i) => writePart(i)),
+  ]);
+
+  progress({ step: 'check', parts: titles });
+  // The lesson is already usable here, so a failed check or rewrite only means it stays as it is.
+  // If the examiner cannot be reached, thin pictures are still redrawn.
+  const reviews = await generate(
+    `${plan}\n\nTHE LESSON:\n${parts.map((p, i) => `Part ${i + 1}: ${JSON.stringify(p)}`).join('\n\n')}\n\nIn this JSON, links count items from 0. The app itself draws the arrows of a flow, cycle or timeline from the order of its items, so those have no links.`,
+    json(REVIEW_RULES, reviewSchema(parts.length)),
+    20_000,
+    (raw) => list(JSON.parse(raw)?.parts),
+    ThinkingLevel.HIGH,
+  ).catch((err): Record<string, any>[] => {
+    console.warn('The lesson was not examined:', err instanceof Error ? err.message : err);
+    return [];
+  });
+  await Promise.all(
+    parts.map(async (part, i) => {
+      const review = reviews.find((r) => Number(r.number) === i + 1);
+      const problems = [...strings(review?.problems, 6, 600), ...thinPictures(part)];
+      if (!problems.length) return;
+      const notes = problems.map((p) => `- ${p}`).join('\n');
+      console.log(`Rewriting "${titles[i]}":\n${notes}`);
+      try {
+        parts[i] = await writePart(
+          i,
+          `\n\nAn examiner found these problems in the last version. Check each remark, and correct what is right about it:\n${notes}\n\nLast version:\n${JSON.stringify(parts[i])}\nIn this version links count items from 0. In yours they must count from 1.`,
+        );
+      } catch (err) {
+        console.warn('Kept the first version:', err instanceof Error ? err.message : err);
+      }
+    }),
+  );
+
+  return {
+    title,
+    ...story,
+    parts,
+    relations,
+    uses,
+    howItWorks: [],
+    explanation: { definition, body, keyPoints, example: '' },
+    conciseTakeaway,
+  };
+}
+
 /* ---------- Routes ---------- */
 
 async function startServer() {
@@ -600,41 +928,30 @@ async function startServer() {
     const prompt = `Topic: ${JSON.stringify(topic)}
 Student: studies ${JSON.stringify(field || 'general studies')}, ${JSON.stringify(year || 'year not given')}. Teach the topic's normal, widely known meaning, even if it is outside the student's field. Only when the exact term is a standard textbook topic in this field with its own meaning (for example "tree" or "stack" in computing) use that meaning. Never invent a special meaning. The field is otherwise just a hint for familiar examples.
 Level: ${LEVEL_GUIDE[level]}
-${varietyBrief(readTold(req.body?.told))}
 ${languageRule(language)}`;
+    // The answer is one line of JSON for every step of the work, so the student can see how far it is.
+    // The last line has the lesson, or the error.
+    const send = (line: object) => {
+      if (!res.headersSent) res.setHeader('Content-Type', 'application/x-ndjson');
+      res.write(`${JSON.stringify(line)}\n`);
+    };
     try {
-      const lesson = await generate(
-        prompt,
-        {
-          systemInstruction: LESSON_RULES,
-          responseMimeType: 'application/json',
-          responseSchema: lessonSchema(language),
-        },
-        12_000,
-        (raw) => {
-          const cleaned = cleanLesson(JSON.parse(raw), topic);
-          checkLanguage(
-            [
-              cleaned.scenes.map((s) => s.narration + s.link.why).join(' '),
-              cleaned.howItWorks.map((s) => s.detail).join(' '),
-              cleaned.explanation.definition,
-              cleaned.explanation.body.join(' '),
-            ],
-            language,
-          );
-          return cleaned;
-        },
-      );
-      res.json({ lesson });
+      const lesson = await writeLesson(prompt, topic, language, varietyBrief(readTold(req.body?.told)), send);
+      send({ lesson });
+      res.end();
     } catch (err) {
-      sendAiError(res, err);
+      if (!res.headersSent) sendAiError(res, err);
+      else {
+        send({ error: aiError(err).error });
+        res.end();
+      }
     }
   });
 
   app.post('/api/ask', requireStudent, async (req, res) => {
     const { topic, field, year, level, language } = readRequest(req.body);
     const question = text(req.body?.question, 600);
-    const context = text(req.body?.context, 3000);
+    const context = text(req.body?.context, 24_000);
     if (!topic || !question) {
       res.status(400).json({ error: 'Type your question first.' });
       return;
@@ -668,7 +985,7 @@ Answer in ${language}. Be short: at most 90 words unless the student asks for mo
 
   app.post('/api/test', requireStudent, async (req, res) => {
     const { topic, field, year, level, language } = readRequest(req.body);
-    const context = text(req.body?.context, 5000);
+    const context = text(req.body?.context, 24_000);
     if (!topic || !context) {
       res.status(400).json({ error: 'Open a lesson first.' });
       return;

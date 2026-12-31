@@ -1,13 +1,11 @@
-/** Two circles, the story and the concept, and what they have in common. */
-export function Logo({ light = false }: { light?: boolean }) {
+import { LOGO_PATH } from '../lib/mark';
+
+/** The mark and the name, in the colour of the text around them. */
+export function Logo() {
   return (
-    <span className="inline-flex items-center display gap-2.5 text-2xl leading-none">
-      <svg viewBox="0 0 32 24" className="h-6 w-8" aria-hidden="true">
-        <circle cx="11" cy="12" r="10" fill="#F5AE2B" />
-        <circle cx="21" cy="12" r="10" fill={light ? '#3FA3B3' : '#0B5563'} />
-        <path d="M16 3.34a10 10 0 0 1 0 17.32 10 10 0 0 1 0-17.32Z" fill={light ? '#073D48' : '#fff'} />
-      </svg>
-      SAMJO
+    <span className="inline-flex items-center gap-3 leading-none">
+      <svg viewBox="-49 -55 98 110" className="h-9 w-8" fill="currentColor" aria-hidden="true"><path d={LOGO_PATH} /></svg>
+      <span className="display text-[1.7rem] tracking-[0.02em]">SAMJO</span>
     </span>
   );
 }

@@ -4,19 +4,16 @@ export const LEVELS = [
     id: 'beginner',
     label: 'Beginner',
     feeling: 'I have no idea about it',
-    promise: 'An easy story from daily life',
   },
   {
     id: 'intermediate',
     label: 'Intermediate',
     feeling: "I've heard of it, but it's not clear",
-    promise: 'A story, plus how it properly works',
   },
   {
     id: 'expert',
     label: 'Master',
     feeling: 'I know it, I want the exact concept',
-    promise: 'A quick story, then full clarity',
   },
 ] as const;
 export type Level = (typeof LEVELS)[number]['id'];
@@ -88,10 +85,63 @@ export interface Scene {
   link: { story: string; concept: string; why: string };
 }
 
+export const VISUALS = ['flow', 'cycle', 'network', 'tree', 'layers', 'timeline', 'table', 'line', 'bars'] as const;
+export type VisualKind = (typeof VISUALS)[number];
+
+/** A connection between two items, by position. */
+export interface Link {
+  from: number;
+  to: number;
+  label: string;
+}
+
+/** A picture of the real topic. The kind decides which of the fields are filled. */
+export interface Visual {
+  kind: VisualKind;
+  title: string;
+  /** What to notice in it. */
+  caption: string;
+  /** Every kind except table, line and bars. */
+  items: { label: string; detail: string }[];
+  /** network, and tree from parent to child. */
+  links: Link[];
+  /** table. Rows are objects because Firestore does not store lists inside lists. */
+  columns: string[];
+  rows: { cells: string[] }[];
+  /** line and bars. */
+  xLabel: string;
+  yLabel: string;
+  series: { name: string; points: { x: number; y: number }[] }[];
+  bars: { label: string; value: number }[];
+}
+
+/** One part of the topic, taught in full. Scene number n of the story shows part number n. */
+export interface Part {
+  title: string;
+  covers: string[];
+  explanation: string[];
+  terms: { term: string; meaning: string }[];
+  /** A formula or code, copied as it is. Empty when the part has none. */
+  formula: string;
+  visuals: Visual[];
+  /** Where this is seen in the real world. */
+  example: string;
+  /** A problem solved step by step. The problem is empty when there is nothing to solve. */
+  worked: { problem: string; steps: string[]; result: string };
+  /** How it depends on the other parts. */
+  connection: string;
+  mistake: string;
+}
+
 export interface Lesson {
   title: string;
   characters: Character[];
   scenes: Scene[];
+  /** Every part of the topic. Lessons made before 2027 do not have it, and use howItWorks instead. */
+  parts?: Part[];
+  /** How the parts depend on each other. */
+  relations?: Link[];
+  uses?: string[];
   howItWorks: { title: string; detail: string }[];
   explanation: {
     definition: string;

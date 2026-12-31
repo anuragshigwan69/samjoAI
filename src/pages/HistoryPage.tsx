@@ -28,7 +28,7 @@ export function HistoryPage({ lessons, onDelete }: {
 
   return (
     <>
-      <div className="on-film bg-plum px-5 py-9 text-white sm:px-8 sm:py-11">
+      <div className="on-film bg-accent px-5 py-9 text-white sm:px-8 sm:py-11">
         <div className="mx-auto flex max-w-7xl flex-wrap items-end justify-between gap-x-10 gap-y-5">
           <h1 className="text-5xl sm:text-6xl">History</h1>
           {lessons.length > 0 && (

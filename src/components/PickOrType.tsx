@@ -39,7 +39,7 @@ export function PickOrType({ id, value, options, onChange, placeholder, maxLengt
   }
 
   return (
-    <div className="relative text-ink">
+    <div className="relative">
       <input
         ref={input}
         id={id}
@@ -97,7 +97,7 @@ export function PickOrType({ id, value, options, onChange, placeholder, maxLengt
         role="listbox"
         aria-label="Suggestions"
         hidden={!visible}
-        className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-[#8b999f] bg-white py-1.5 shadow-lg"
+        className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-72 overflow-y-auto overscroll-contain rounded-[3px] border border-[#a78a80] bg-white py-1.5 text-ink shadow-lg"
         onMouseDown={(e) => e.preventDefault()}
       >
         {shown.map((o, i) => (

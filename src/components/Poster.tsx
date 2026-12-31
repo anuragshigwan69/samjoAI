@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import type { Featured } from '../lib/ideas';
 import { LEVEL_COLOUR, numberOf, PLACE } from '../lib/look';
 import type { StageScene } from '../stage3d/engine';
 import { LEVELS, TEST_MARKS, type Character, type SavedLesson } from '../types/samjo';
@@ -54,13 +53,5 @@ export function LessonPoster({ saved }: { saved: SavedLesson }) {
         }
       />
     </a>
-  );
-}
-
-export function TopicPoster({ idea, onChoose }: { idea: Featured; onChoose: () => void }) {
-  return (
-    <button type="button" className={BOX} style={{ background: PLACE[idea.scene.backdrop].colour }} onClick={onChoose}>
-      <Inside scene={idea.scene} shot={idea.scene.shot ?? 0} cast={idea.cast} title={idea.topic} text={idea.story} />
-    </button>
   );
 }

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { PLACE } from '../../lib/look';
 import type { Engine, StageScene } from '../../stage3d/engine';
 import type { Character, Scene } from '../../types/samjo';
 
@@ -19,9 +18,6 @@ function supports3D(): boolean {
   return canDraw3D;
 }
 
-/** Matches the closing time of .iris in index.css. */
-const IRIS_CLOSE_MS = 420;
-
 const photoOf = (place: Scene['backdrop']) => `/stage/places/${place}.webp`;
 
 /**
@@ -40,8 +36,6 @@ export function Stage3D({ scene, characters, label }: {
   const [flat, setFlat] = useState(() => !supports3D());
   const [ready, setReady] = useState(false);
   const [cut, setCut] = useState(false);
-  // The photograph behind the film changes while the circles are closed.
-  const [behind, setBehind] = useState(scene.backdrop);
 
   const fail = (err: unknown) => {
     console.error('3D scene could not be shown, keeping the photograph:', err);
@@ -118,26 +112,18 @@ export function Stage3D({ scene, characters, label }: {
     const stage = engine.current;
     if (!stage) return;
     let old = false;
-    const { scene: next, characters: cast } = latest.current;
-    // A new place arrives through the two circles of the logo: they close, the film is changed, they open.
-    // Everything is fetched first, so they never stay closed on a slow connection.
-    const change = async () => {
-      if (moved) {
-        await stage.prepare(next, cast);
+    // A new place arrives like a cut in a film: a short dip to dark.
+    setCut(moved);
+    const timer = setTimeout(() => {
+      stage.setScene(latest.current.scene, latest.current.characters).then(() => {
         if (old) return;
-        setCut(true);
-        await new Promise((done) => setTimeout(done, IRIS_CLOSE_MS));
-      }
-      if (old) return;
-      await stage.setScene(next, cast);
-      if (old) return;
-      setBehind(next.backdrop);
-      setReady(true);
-      setCut(false);
-    };
-    change().catch((err) => !old && fail(err));
+        setReady(true);
+        setCut(false);
+      }, fail);
+    }, moved ? 220 : 0);
     return () => {
       old = true;
+      clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -147,10 +133,10 @@ export function Stage3D({ scene, characters, label }: {
       role="img"
       aria-label={[...characters.map((c) => c.name), label].filter(Boolean).join(', ')}
       className="absolute inset-0 overflow-hidden bg-film bg-cover bg-center"
-      style={{ backgroundImage: `url(${photoOf(flat || !ready ? scene.backdrop : behind)})` }}
+      style={{ backgroundImage: `url(${photoOf(scene.backdrop)})` }}
     >
       <div ref={holder} className={`absolute inset-0 transition-opacity duration-500 ${ready && !flat ? 'opacity-100' : 'opacity-0'}`} />
-      <div className="iris absolute inset-0" data-closed={cut && !flat} style={{ backgroundColor: PLACE[scene.backdrop].colour }} />
+      <div className={`absolute inset-0 bg-film transition-opacity duration-200 ${cut && !flat ? 'opacity-100' : 'opacity-0'}`} />
     </div>
   );
 }

@@ -22,7 +22,7 @@
 
 Textbooks start with the definition. SAMJO starts with a story.
 
-A student types any topic, and SAMJO turns it into a short 3D story with realistic characters. It then shows how each part of the story matches the real concept, explains that concept properly, and checks understanding with a 10-mark test. All of it works in English and nine Indian languages.
+A student types any topic, and SAMJO turns it into a short 3D story with realistic characters. Every scene stands for one part of the topic. SAMJO then teaches each part in full, with diagrams, real examples and worked problems, and checks understanding with a 10-mark test. All of it works in English and nine Indian languages.
 
 ![A scene from a lesson on recursion: two people in a kitchen split a huge pile of plates into smaller piles](docs/images/lesson-2.webp)
 
@@ -36,9 +36,9 @@ The student enters a topic, their field, their year and a language. Then they sa
 
 | Level | The student says | What they get |
 | --- | --- | --- |
-| **Beginner** | "I have no idea about it" | An easy story from daily life |
-| **Intermediate** | "I've heard of it, but it's not clear" | A story, plus how it properly works |
-| **Master** | "I know it, I want the exact concept" | A quick story, then full clarity |
+| **Beginner** | "I have no idea about it" | The whole topic from zero, in plain words |
+| **Intermediate** | "I've heard of it, but it's not clear" | The whole topic with proper terms, and the usual confusions cleared up |
+| **Master** | "I know it, I want the exact concept" | Exact definitions, conditions, derivations and edge cases |
 
 <table>
   <tr>
@@ -49,13 +49,13 @@ The student enters a topic, their field, their year and a language. Then they sa
 
 ### 2. Watch the story, then connect it to the topic
 
-After the story, every scene is placed next to the idea it stands for, with the reason they match.
+Under every scene is the part of the topic it stands for. In the lesson, each part shows its scene again with the reason they match.
 
 ![Four scenes from the story, each paired with the part of recursion it stands for](docs/images/match.webp)
 
 ### 3. Learn the actual concept
 
-A clear definition, a full explanation, the key points, and a formula, code or worked example when the topic needs one.
+First the whole topic at a glance: its definition, all its parts and how they connect. Then every part has its own chapter with a full explanation, two or three diagrams, a real example, a worked problem where there is something to solve, and the mistake students usually make.
 
 ![The actual concept, with a definition, a code example and key points](docs/images/concept.webp)
 
@@ -68,9 +68,12 @@ Ten questions, one mark each, with the right answers explained at the end. Any d
 ## Features
 
 - **Any topic, any field.** Engineering, science, commerce, medicine, law, arts or school subjects.
+- **The complete topic.** SAMJO first lists everything a textbook chapter would cover, then writes each part separately, so nothing is squeezed out.
+- **Diagrams that are exact.** Flows, cycles, networks, trees, layers, timelines, tables and graphs are drawn from data, with labels in the student's language.
 - **Ten languages.** English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam and Punjabi.
 - **Stories that vary.** Each new lesson is steered away from the places, names and plots of the student's recent ones.
 - **A real 3D stage.** 21 places, from a railway station to a rooftop, with characters who move and react.
+- **Lessons that are checked.** A second pass recalculates the worked examples and looks for gaps. Parts with a problem are written again.
 - **Tests that are checked.** The AI answers each test again without seeing the answer key, and unclear questions are dropped.
 - **History.** Lessons, doubts and marks are saved to the student's account, or on the device if the account cannot be reached.
 
@@ -85,6 +88,8 @@ flowchart LR
     A -->|"checked and cleaned"| W
     W <-->|"lessons, doubts, marks"| F[("Firebase<br/>Auth + Firestore")]
 ```
+
+A lesson takes about 10 requests to Gemini and one to two minutes: one to plan the topic, one for the story, one for each part, one to examine them, and one for each part that has to be corrected.
 
 Gemini does not draw anything. It works like a film director: it picks the place, characters, object, action and moods from a fixed list, and writes the lines. The browser then plays the scene with Three.js.
 
@@ -144,7 +149,7 @@ npm run dev:local
 | `server.ts` | Checks sign-in, limits requests, asks Gemini for lessons, answers and tests |
 | `plots.ts` | Starting points for stories, so a new one differs from the last ones |
 | `src/pages/` | Landing, sign in, home, lesson and history |
-| `src/components/` | Story player, test, doubt chat and other parts of the pages |
+| `src/components/` | Story player, diagrams, test, doubt chat and other parts of the pages |
 | `src/stage3d/` | The film set: people, places, objects, movements and camera shots |
 | `src/services/` | Calls to the server, and saving and loading history |
 | `src/types/samjo.ts` | Levels, languages, and everything the AI can put on stage |
