@@ -1,0 +1,6 @@
+{
+  "name": "SAMJO AI",
+  "description": "Understand any topic through a short animated story, in your own language.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

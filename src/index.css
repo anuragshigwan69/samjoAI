@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #15232b;
+  --color-ink-soft: #50616a;
+  --color-line: #d3dbde;
+  --color-page: #f3f7f8;
+  /* The one accent. It also stands for "the real concept" wherever story and concept are compared. */
+  --color-accent: #0b5563;
+  --color-accent-deep: #073d48;
+  --color-accent-wash: #d9ecee;
+  /* Stands for "the story". */
+  --color-story: #7d4a0c;
+  --color-story-wash: #fdeccb;
+  --color-marigold: #f5ae2b;
+  --color-plum: #6d1f4f;
+  --color-plum-wash: #f5e1ec;
+  --color-film: #11191d;
+  --color-alert: #97231c;
+  --color-alert-wash: #fbe9e7;
+  /* Titles: a bold poster face from India, for Latin and Devanagari. Other scripts use the text family. */
+  --font-display: 'Rozha One', 'Anek Bangla', 'Anek Gujarati', 'Anek Gurmukhi', 'Anek Kannada', 'Anek Malayalam',
+    'Anek Tamil', 'Anek Telugu', 'Anek Latin', Georgia, serif;
+  /* One type family drawn for every Indian script we teach in. */
+  --font-sans: 'Anek Latin', 'Anek Devanagari', 'Anek Bangla', 'Anek Gujarati', 'Anek Gurmukhi',
+    'Anek Kannada', 'Anek Malayalam', 'Anek Tamil', 'Anek Telugu', 'Nirmala UI', system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 17px;
+    color: var(--color-ink);
+    background: var(--color-page);
+  }
+  body { line-height: 1.6; min-height: 100vh; }
+  h1, h2, .display { font-family: var(--font-display); font-weight: 400; line-height: 1.08; letter-spacing: -0.005em; text-wrap: balance; }
+  h3 { line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+  button:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+  .on-film :focus-visible { outline-color: #fff; }
+}
+
+@layer components {
+  .btn-main {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-accent px-6 py-2.5 text-lg font-semibold leading-tight text-white transition-colors hover:bg-accent-deep active:bg-ink disabled:bg-line disabled:text-ink-soft;
+  }
+  .btn-quiet {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 font-medium leading-tight transition-colors hover:bg-ink/6 disabled:opacity-40 disabled:hover:bg-transparent;
+  }
+  .on-film .btn-quiet { @apply text-white hover:bg-white/12; }
+  .on-film .btn-main { @apply bg-marigold text-ink hover:bg-white; }
+  .field {
+    @apply h-12 w-full rounded-lg border border-[#8b999f] bg-white px-3.5 text-ink transition-colors placeholder:text-ink-soft hover:border-ink focus:border-accent focus:outline-2 focus:-outline-offset-1 focus:outline-accent;
+  }
+  select.field {
+    @apply appearance-none pr-12;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2315232b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 0.875rem center;
+  }
+  .label { @apply mb-1.5 flex items-center gap-2 font-medium; }
+  .chip { @apply inline-flex min-h-11 items-center rounded-lg bg-story-wash px-3.5 font-medium leading-tight text-story transition-colors hover:bg-marigold hover:text-ink; }
+  .text-link { @apply font-medium text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent; }
+}
+
+/* The story player leaves room for its own text below the picture */
+.film-lesson { height: clamp(16rem, calc(100svh - 27.5rem), 30rem); }
+@media (min-width: 40rem) { .film-lesson { height: clamp(19rem, calc(100svh - 21rem), 46rem); } }
+
+.fade-in { animation: fade 0.45s ease-out both; }
+.step-in { animation: step 0.35s ease-out both; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes step { from { opacity: 0; transform: translateX(14px); } }
+
+/* Shows that work is going on without pretending to know how far along it is */
+.working { position: relative; height: 3px; overflow: hidden; background: var(--color-line); }
+.working::after { content: ''; position: absolute; inset: 0 60% 0 0; background: var(--color-accent); animation: working 1.8s ease-in-out infinite; }
+@keyframes working { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

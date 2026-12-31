@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLevel(level) {
+      return level in ['extreme_beginner', 'beginner', 'intermediate', 'advanced', 'expert'];
+    }
+
+    function isValidLanguage(lang) {
+      return lang in [
+        'English',
+        'Hindi',
+        'Marathi',
+        'Tamil',
+        'Telugu',
+        'Bengali',
+        'Gujarati',
+        'Kannada',
+        'Malayalam',
+        'Punjabi'
+      ];
+    }
+
+    function isValidStyle(style) {
+      return style in ['balanced', 'analogy_first', 'technical_code', 'exam_oriented'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'fullName',
+          'email',
+          'academicLevel',
+          'interests',
+          'preferredLanguage',
+          'preferredLevel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'fullName',
+          'email',
+          'academicLevel',
+          'interests',
+          'preferredLanguage',
+          'preferredLevel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.academicLevel is string && data.academicLevel.size() >= 2 && data.academicLevel.size() <= 80
+        && data.interests is list && data.interests.size() <= 12
+        && (data.interests.size() == 0 || (data.interests[0] is string && data.interests[0].size() <= 60))
+        && isValidLanguage(data.preferredLanguage)
+        && isValidLevel(data.preferredLevel)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLearningSession(data) {
+      return data.keys().hasAll([
+          'userId',
+          'topic',
+          'level',
+          'language',
+          'style',
+          'isSaved',
+          'content',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'topic',
+          'level',
+          'language',
+          'style',
+          'isSaved',
+          'content',
+          'messages',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (!('messages' in data) || (data.messages is list && data.messages.size() <= 60))
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 180
+        && isValidLevel(data.level)
+        && isValidLanguage(data.language)
+        && isValidStyle(data.style)
+        && data.isSaved is bool
+        && data.content is map
+        && data.content.keys().hasAll(['title', 'conciseTakeaway'])
+        && data.content.title is string && data.content.title.size() <= 200
+        && data.content.conciseTakeaway is string && data.content.conciseTakeaway.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssessment(data) {
+      return data.keys().hasAll([
+          'userId',
+          'sessionId',
+          'topic',
+          'level',
+          'language',
+          'questions',
+          'userAnswers',
+          'score',
+          'totalQuestions',
+          'accuracyPercent',
+          'strongAreas',
+          'weakAreas',
+          'remediationGuide',
+          'completedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'sessionId',
+          'topic',
+          'level',
+          'language',
+          'questions',
+          'userAnswers',
+          'score',
+          'totalQuestions',
+          'accuracyPercent',
+          'strongAreas',
+          'weakAreas',
+          'remediationGuide',
+          'completedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.sessionId)
+        && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 180
+        && isValidLevel(data.level)
+        && isValidLanguage(data.language)
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 10
+        && data.userAnswers is list && data.userAnswers.size() >= 1 && data.userAnswers.size() <= 10
+        && data.score is int && data.score >= 0 && data.score <= data.totalQuestions
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 10
+        && data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100
+        && data.strongAreas is list && data.strongAreas.size() <= 10
+        && data.weakAreas is list && data.weakAreas.size() <= 10
+        && data.remediationGuide is list && data.remediationGuide.size() <= 10
+        && data.completedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName',
+          'academicLevel',
+          'interests',
+          'preferredLanguage',
+          'preferredLevel',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    match /learningSessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(sessionId)
+        && isValidLearningSession(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(sessionId)
+        && existing().userId == request.auth.uid
+        && isValidLearningSession(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isSaved', 'messages', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(sessionId) && existing().userId == request.auth.uid;
+    }
+
+    match /assessments/{assessmentId} {
+      allow get: if isSignedIn() && isValidId(assessmentId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(assessmentId)
+        && isValidAssessment(incoming())
+        && incoming().completedAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(assessmentId) && existing().userId == request.auth.uid;
+    }
+  }
+}

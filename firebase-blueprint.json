@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered student profile and learning preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "academicLevel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "interests": {
+          "type": "array",
+          "description": "Bounded list of up to 12 student educational interests."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": [
+            "English",
+            "Hindi",
+            "Marathi",
+            "Tamil",
+            "Telugu",
+            "Bengali",
+            "Gujarati",
+            "Kannada",
+            "Malayalam",
+            "Punjabi"
+          ]
+        },
+        "preferredLevel": {
+          "type": "string",
+          "enum": [
+            "extreme_beginner",
+            "beginner",
+            "intermediate",
+            "advanced",
+            "expert"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "academicLevel",
+        "interests",
+        "preferredLanguage",
+        "preferredLevel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LearningSession": {
+      "title": "LearningSession",
+      "description": "AI-generated topic explanation, analogies, and visual artifacts for a student.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "extreme_beginner",
+            "beginner",
+            "intermediate",
+            "advanced",
+            "expert"
+          ]
+        },
+        "language": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "balanced",
+            "analogy_first",
+            "technical_code",
+            "exam_oriented"
+          ]
+        },
+        "isSaved": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "object"
+        },
+        "messages": {
+          "type": "array",
+          "description": "Doubt chat for this lesson, up to 60 messages."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "topic",
+        "level",
+        "language",
+        "style",
+        "isSaved",
+        "content",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AssessmentReport": {
+      "title": "AssessmentReport",
+      "description": "Completed 10-question assessment attempt, score breakdown, and targeted remediation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "extreme_beginner",
+            "beginner",
+            "intermediate",
+            "advanced",
+            "expert"
+          ]
+        },
+        "language": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "questions": {
+          "type": "array"
+        },
+        "userAnswers": {
+          "type": "array"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "accuracyPercent": {
+          "type": "integer"
+        },
+        "strongAreas": {
+          "type": "array"
+        },
+        "weakAreas": {
+          "type": "array"
+        },
+        "remediationGuide": {
+          "type": "array"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "sessionId",
+        "topic",
+        "level",
+        "language",
+        "questions",
+        "userAnswers",
+        "score",
+        "totalQuestions",
+        "accuracyPercent",
+        "strongAreas",
+        "weakAreas",
+        "remediationGuide",
+        "completedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Student profile and preferences scoped strictly to the owning user."
+    },
+    "/learningSessions/{sessionId}": {
+      "schema": {
+        "$ref": "#/entities/LearningSession"
+      },
+      "description": "Persisted study sessions and saved concepts owned by a student."
+    },
+    "/assessments/{assessmentId}": {
+      "schema": {
+        "$ref": "#/entities/AssessmentReport"
+      },
+      "description": "Completed 10-question assessment records and diagnostic reports owned by a student."
+    }
+  }
+}
