@@ -93,6 +93,12 @@ export class Engine {
     this.scene.add(this.wall, this.sun, this.sun.target, this.rim, this.rim.target);
   }
 
+  /** Fetches what a scene needs, so that showing it later does not make anyone wait. */
+  async prepare(next: StageScene, characters: Character[]): Promise<void> {
+    const [people] = await Promise.all([Person.cast(characters), this.places.get(next.backdrop)]);
+    people.forEach((p) => p.dispose());
+  }
+
   /** Resolves once the scene is on screen. Loading a new place or new people can take a moment. */
   async setScene(next: StageScene, characters: Character[]): Promise<void> {
     const request = ++this.request;

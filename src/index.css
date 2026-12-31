@@ -32,6 +32,8 @@
     font-size: 17px;
     color: var(--color-ink);
     background: var(--color-page);
+    accent-color: var(--color-accent);
+    caret-color: var(--color-accent);
   }
   body { line-height: 1.6; min-height: 100vh; }
   h1, h2, .display { font-family: var(--font-display); font-weight: 400; line-height: 1.08; letter-spacing: -0.005em; text-wrap: balance; }
@@ -71,11 +73,91 @@
 @keyframes fade { from { opacity: 0; } }
 @keyframes step { from { opacity: 0; transform: translateX(14px); } }
 
+/* The two circles of the logo, used as the iris of a film camera: whatever is behind shows through them. */
+@property --iris { syntax: '<percentage>'; inherits: false; initial-value: 100%; }
+.iris {
+  --iris: 100%;
+  pointer-events: none;
+  -webkit-mask: radial-gradient(circle at 43% 44%, #0000 calc(var(--iris) - 1px), #000 var(--iris)), radial-gradient(circle at 57% 44%, #0000 calc(var(--iris) - 1px), #000 var(--iris));
+  -webkit-mask-composite: source-in;
+  mask: radial-gradient(circle at 43% 44%, #0000 calc(var(--iris) - 1px), #000 var(--iris)), radial-gradient(circle at 57% 44%, #0000 calc(var(--iris) - 1px), #000 var(--iris));
+  mask-composite: intersect;
+  /* The colour changes in step with the page around the film. */
+  transition: --iris 1s cubic-bezier(0.5, 0, 0.1, 1), background-color 1s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: iris-open 1.2s cubic-bezier(0.5, 0, 0.1, 1) both;
+}
+.iris[data-closed='true'] { --iris: 0%; animation: none; transition: --iris 0.4s cubic-bezier(0.4, 0, 0.6, 1), background-color 1s cubic-bezier(0.4, 0, 0.2, 1); }
+.iris[data-closed='false'] { animation-fill-mode: backwards; }
+@keyframes iris-open { from { --iris: 0%; } }
+
+/* A line of a title comes up from behind its own baseline. */
+.rise { display: block; overflow: clip; overflow-clip-margin: 0.12em; padding-bottom: 0.12em; margin-bottom: -0.12em; }
+.rise > span { display: block; animation: rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(var(--i, 0) * 90ms + var(--wait, 0ms)); }
+@keyframes rise { from { transform: translateY(112%); } }
+
+/* The film sits in the colour of its place, without a hard edge. */
+.film-side { -webkit-mask: linear-gradient(to top, #0000, #000 24%); mask: linear-gradient(to top, #0000, #000 24%); }
+@media (min-width: 64rem) {
+  .film-side {
+    -webkit-mask: linear-gradient(to right, #0000, #000 24%), linear-gradient(to top, #0000, #000 16%);
+    -webkit-mask-composite: source-in;
+    mask: linear-gradient(to right, #0000, #000 24%), linear-gradient(to top, #0000, #000 16%);
+    mask-composite: intersect;
+  }
+}
+
+/* How long this topic stays before the next one */
+.reel-fill { transform-origin: left; animation: reel 9s linear both; }
+.held .reel-fill { animation-play-state: paused; }
+@keyframes reel { from { transform: scaleX(0); } }
+
+/* The story circle and the concept circle. --p runs from 0 (apart) to 1 (the logo). */
+.meet { --d: min(62svh, 38vw); --shift: calc(var(--d) * (0.64 - 0.36 * var(--p, 1))); }
+.meet-a, .meet-b { position: absolute; left: 50%; top: 50%; width: var(--d); height: var(--d); margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2); border-radius: 50%; }
+.meet-a { overflow: hidden; transform: translateX(calc(var(--shift) * -1)); }
+.meet-b { transform: translateX(var(--shift)); }
+.meet-lens { position: absolute; inset: 0; border-radius: 50%; transform: translateX(calc(var(--shift) * 2)); }
+@media (max-width: 47.99rem) {
+  .meet { --d: min(31svh, 74vw); --shift: calc(var(--d) * (0.54 - 0.26 * var(--p, 1))); }
+  .meet-a { transform: translateY(calc(var(--shift) * -1)); }
+  .meet-b { transform: translateY(var(--shift)); }
+  .meet-lens { transform: translateY(calc(var(--shift) * 2)); }
+}
+
+/* Where the second circle of the closing logo lies over the first */
+.closing-lens { left: 7.5rem; }
+@media (min-width: 40rem) { .closing-lens { left: 10rem; } }
+@media (min-width: 64rem) { .closing-lens { left: 11rem; } }
+
+/* Places side by side; the one being looked at takes the room. */
+.place-panel { flex: 1 1 0; transition: flex-grow 0.7s cubic-bezier(0.16, 1, 0.3, 1); }
+.place-panel[data-open='true'] { flex-grow: 5; }
+@media (min-width: 64rem) {
+  /* Closed, a panel shows one person of the story over a taller field of colour. */
+  .place-photo { transform: translateX(-27%); transition: transform 0.7s cubic-bezier(0.16, 1, 0.3, 1); }
+  .place-colour { height: 18rem; transition: transform 0.7s cubic-bezier(0.16, 1, 0.3, 1); }
+  .place-panel[data-open='true'] .place-photo { transform: translateX(-50%); }
+  .place-panel[data-open='true'] .place-colour { transform: translateY(9rem); }
+}
+
+/* A level fills with its own colour from the side of its icon. */
+.level-fill { clip-path: inset(0 calc(100% - 5.5rem) 0 0); transition: clip-path 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+.level:hover .level-fill, .level:focus-visible .level-fill, .level:active .level-fill { clip-path: inset(0); }
+
+/* Going to another page opens it through a circle; the header stays where it is. */
+.site-header { view-transition-name: header; }
+::view-transition-old(root) { animation: none; }
+::view-transition-new(root) { animation: page-open 0.75s cubic-bezier(0.5, 0, 0.1, 1) both; mix-blend-mode: normal; }
+::view-transition-group(header) { z-index: 2; }
+@keyframes page-open { from { clip-path: circle(0 at 50% 45%); } to { clip-path: circle(125% at 50% 45%); } }
+
+::selection { background: var(--color-marigold); color: var(--color-ink); }
+
 /* Shows that work is going on without pretending to know how far along it is */
 .working { position: relative; height: 3px; overflow: hidden; background: var(--color-line); }
 .working::after { content: ''; position: absolute; inset: 0 60% 0 0; background: var(--color-accent); animation: working 1.8s ease-in-out infinite; }
 @keyframes working { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; transition: none !important; }
 }

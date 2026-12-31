@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, GraduationCap, Languages, Mountain, Signpost, Sprout } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, GraduationCap, Languages, Mountain, Signpost, Sprout } from 'lucide-react';
 import { PickOrType } from '../components/PickOrType';
 import { LessonPoster, TopicPoster } from '../components/Poster';
 import { Notice } from '../components/Notice';
-import { Stage3D } from '../components/stage/Stage3D';
+import { FilmHero, ReelCaption, useReel } from '../components/FilmHero';
+import { chosenTopic } from '../lib/chosenTopic';
 import { FEATURED, topicsFor, type Featured } from '../lib/ideas';
-import { LEVEL_COLOUR, PLACE } from '../lib/look';
+import { LEVEL_COLOUR } from '../lib/look';
 import type { StageScene } from '../stage3d/engine';
 import {
   LANGUAGES,
@@ -42,20 +43,9 @@ const LEVEL_SHOT: Record<Level, Shot> = {
 };
 const LEVEL_ICON: Record<Level, typeof Sprout> = { beginner: Sprout, intermediate: Signpost, expert: Mountain };
 
-const WIDE = '(min-width: 64rem)';
-/** Phones get the form alone, which opens faster and leaves nothing to scroll past. */
-function useWide() {
-  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const query = window.matchMedia(WIDE);
-    const update = () => setWide(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return wide;
-}
-
-export function HomePage({ name, recent, busy, error, onCreate }: {
+export function HomePage({ active, name, recent, busy, error, onCreate }: {
+  /** False while another page is on screen. */
+  active: boolean;
   name: string;
   recent: SavedLesson[];
   busy: LessonRequest | null;
@@ -63,16 +53,19 @@ export function HomePage({ name, recent, busy, error, onCreate }: {
   /** Resolves true once the lesson is ready. */
   onCreate: (request: LessonRequest) => Promise<boolean>;
 }) {
-  const [topic, setTopic] = useState('');
+  const [topic, setTopic] = useState(chosenTopic.read);
   const [field, setField] = useState('');
   const [year, setYear] = useState('');
   const [language, setLanguage] = useState<Language>('English');
   const [step, setStep] = useState<'topic' | 'level'>('topic');
   const [level, setLevel] = useState<Level | null>(null);
   const levelHeading = useRef<HTMLHeadingElement>(null);
-  const wide = useWide();
-  const [featured, setFeatured] = useState(() => Math.floor(Math.random() * FEATURED.length));
-  const [held, setHeld] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [details, setDetails] = useState(false);
+  const choosing = step === 'level' && !busy;
+  const reel = useReel(active && !choosing && !typing, () => Math.floor(Math.random() * FEATURED.length));
+
+  useEffect(() => chosenTopic.keep(''), []);
 
   // Students only fill in their details once: the last lesson remembers them.
   const last = recent[0];
@@ -104,11 +97,10 @@ export function HomePage({ name, recent, busy, error, onCreate }: {
     }
   }
 
-  const show = FEATURED[featured];
-  const choosing = step === 'level' && !busy;
-  const shot = choosing && level ? LEVEL_SHOT[level] : show;
+  const shot = choosing && level ? LEVEL_SHOT[level] : reel.show;
   const scene: StageScene = busy ? { ...shot.scene, moods: { left: 'thinking', right: 'thinking' } } : shot.scene;
-  const place = PLACE[scene.backdrop];
+  // Known from the last lesson, so only the topic is asked.
+  const known = Boolean(last && field.trim() && year) && !details;
   const kept = Math.min(recent.length, 4);
   // The student's own topics are not suggested again.
   const ideas = useMemo(() => {
@@ -117,58 +109,61 @@ export function HomePage({ name, recent, busy, error, onCreate }: {
   }, [recent]);
   const firstName = name.trim().split(/\s+/)[0].replace(/^./, (c) => c.toUpperCase());
 
-  // A new place every few seconds, unless the student is looking at this one or prefers no movement.
-  useEffect(() => {
-    if (!wide || held || choosing || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = setInterval(() => {
-      if (!document.hidden && window.location.hash.length < 3) setFeatured((i) => (i + 1) % FEATURED.length);
-    }, 9000);
-    return () => clearInterval(timer);
-  }, [wide, held, choosing, featured]);
-
   function learn(chosen: string) {
     setTopic(chosen);
-    setFeatured(FEATURED.findIndex((f) => f.topic === chosen));
+    reel.setIndex(FEATURED.findIndex((f) => f.topic === chosen));
     if (field.trim() && year) setStep('level');
+    else document.getElementById('field')?.focus();
   }
 
   return (
     <>
-      <div className="grid lg:min-h-[calc(100svh-4rem)] lg:grid-cols-[minmax(0,37rem)_1fr]">
+      <FilmHero
+        shot={{ cast: shot.cast, scene }}
+        onHold={reel.setHeld}
+        className="min-h-[calc(100svh-4rem)]"
+        caption={step === 'topic' && !busy && <ReelCaption reel={reel} onChoose={learn} />}
+      >
         {busy ? (
-          <div role="status" className={`step-in flex flex-col justify-center px-5 py-20 sm:px-10 ${LEVEL_COLOUR[busy.level]}`}>
-            <h1 className="break-words text-5xl sm:text-6xl">Writing your story on {busy.topic}</h1>
-            <p className="mt-5 text-xl">Finding the right people and the right place. This usually takes less than half a minute.</p>
-            <div className="working mt-10 rounded-full" />
+          <div role="status" className="step-in">
+            <h1 className="break-words text-5xl sm:text-6xl xl:text-7xl">Writing your story on {busy.topic}</h1>
+            <p className="mt-5 max-w-[38ch] text-xl">Finding the right people and the right place. This usually takes less than half a minute.</p>
+            <div className="working mt-9 max-w-xl rounded-full" />
           </div>
         ) : step === 'level' ? (
-          <div className="step-in flex flex-col bg-white px-5 pb-10 pt-6 sm:px-10">
-            <button type="button" className="btn-quiet -ml-3 self-start" onClick={() => { setStep('topic'); setLevel(null); }}>
+          <div className="step-in">
+            <button type="button" className="btn-quiet -ml-3" onClick={() => { setStep('topic'); setLevel(null); }}>
               <ArrowLeft className="h-5 w-5" aria-hidden="true" /> Change topic
             </button>
-            <h1 ref={levelHeading} tabIndex={-1} className="mt-3 break-words text-4xl !outline-none sm:text-5xl">
+            <h1 ref={levelHeading} tabIndex={-1} className="mt-2 break-words text-4xl !outline-none sm:text-6xl">
               How well do you know {topic.trim()}?
             </h1>
             {error && <div className="mt-6"><Notice>{error}</Notice></div>}
-            <ul className="mt-7 flex flex-1 flex-col gap-3">
+            <ul className="mt-7 max-w-xl space-y-3">
               {LEVELS.map((l) => {
                 const Icon = LEVEL_ICON[l.id];
+                const inside = (
+                  <>
+                    <Icon className="h-9 w-9 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                    <span className="flex-1 pl-12">
+                      <span className="display block text-3xl">{l.label}</span>
+                      <span className="mt-1 block text-lg leading-snug">{l.feeling}</span>
+                      <span className="block leading-snug">{l.promise}</span>
+                    </span>
+                    <ArrowRight className="h-7 w-7 shrink-0" aria-hidden="true" />
+                  </>
+                );
                 return (
-                  <li key={l.id} className="flex flex-1">
+                  <li key={l.id}>
                     <button
                       type="button"
                       onClick={() => create(l.id)}
                       onPointerEnter={(e) => e.pointerType === 'mouse' && setLevel(l.id)}
                       onFocus={() => setLevel(l.id)}
-                      className={`group flex w-full items-center gap-5 rounded-xl px-5 py-5 text-left transition-transform hover:translate-x-1 sm:px-7 ${LEVEL_COLOUR[l.id]}`}
+                      className="level relative block w-full overflow-hidden rounded-xl bg-white text-left text-ink"
                     >
-                      <Icon className="h-9 w-9 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                      <span className="flex-1">
-                        <span className="display block text-3xl">{l.label}</span>
-                        <span className="mt-1 block text-lg leading-snug">{l.feeling}</span>
-                        <span className="block leading-snug">{l.promise}</span>
-                      </span>
-                      <ArrowRight className="h-7 w-7 shrink-0 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+                      <span className="flex items-center px-6 py-4.5">{inside}</span>
+                      <span aria-hidden="true" className={`level-fill absolute inset-0 flex items-center px-6 py-4.5 ${LEVEL_COLOUR[l.id]}`}>{inside}</span>
                     </button>
                   </li>
                 );
@@ -176,90 +171,68 @@ export function HomePage({ name, recent, busy, error, onCreate }: {
             </ul>
           </div>
         ) : (
-          <div className="flex flex-col justify-center bg-white px-5 py-9 sm:px-10">
-            <p className="text-xl text-accent">{firstName ? `Hello, ${firstName}` : 'Hello'}</p>
-            <h1 className="mt-1 text-[2.6rem] sm:text-6xl">What do you want to understand?</h1>
-            <form onSubmit={next} className="mt-7 space-y-5">
-              <div>
-                <label className="block">
-                  <span className="label"><BookOpen className="h-5 w-5 text-accent" aria-hidden="true" /> Topic</span>
-                  <input
-                    className="field !h-14 !text-xl"
-                    value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
-                    required
-                    minLength={2}
-                    maxLength={150}
-                    autoFocus={wide}
-                    placeholder="Type any topic"
-                  />
-                </label>
-                <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Topics to try">
-                  {topicsFor(field).map((t) => (
-                    <button key={t} type="button" className="chip" onClick={() => setTopic(t)}>{t}</button>
-                  ))}
+          <>
+            <p className="text-xl text-[#ffd27a]">{firstName ? `Hello, ${firstName}` : 'Hello'}</p>
+            <h1 className="mt-1 text-[min(2.5rem,9.8vw)] sm:text-[clamp(2.8rem,4.9vw,4.7rem)] !leading-none">
+              {['What do you want', 'to understand?'].map((words, i) => (
+                <span key={words} className="rise" style={{ '--i': i, '--wait': '250ms' } as CSSProperties}><span>{words}{' '}</span></span>
+              ))}
+            </h1>
+            <form onSubmit={next} className="mt-7 max-w-2xl" onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}>
+              <label htmlFor="topic" className="sr-only">Topic</label>
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:rounded-xl sm:bg-white sm:p-2">
+                <input
+                  id="topic"
+                  className="h-14 min-w-0 rounded-lg sm:flex-1 bg-white px-4 text-xl text-ink placeholder:text-ink-soft focus:outline-2 focus:outline-marigold sm:text-2xl"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={150}
+                  placeholder="Type any topic"
+                />
+                <button type="submit" className="btn-main order-last !min-h-14 whitespace-nowrap hover:!bg-ink hover:!text-white max-sm:hidden">
+                  Choose my level <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Topics to try">
+                {topicsFor(field).map((t) => (
+                  <button key={t} type="button" className="chip" onClick={() => setTopic(t)}>{t}</button>
+                ))}
+              </div>
+              {known ? (
+                <p className="mt-5 text-lg">
+                  {[field, year, language].join(', ')}
+                  <button type="button" className="btn-quiet ml-1 underline underline-offset-4" onClick={() => setDetails(true)}>Change</button>
+                </p>
+              ) : (
+                <div className="mt-6 grid grid-cols-2 gap-4 xl:grid-cols-[1.4fr_1fr_1.2fr]">
+                  <div className="col-span-2 xl:col-span-1">
+                    <label htmlFor="field" className="label w-fit"><GraduationCap className="h-5 w-5 text-marigold" aria-hidden="true" /> I study</label>
+                    <PickOrType id="field" value={field} options={FIELDS} onChange={setField} maxLength={80} placeholder="Type or pick" />
+                  </div>
+                  <label className="block">
+                    <span className="label"><CalendarDays className="h-5 w-5 text-marigold" aria-hidden="true" /> Year</span>
+                    <select className="field" value={year} onChange={(e) => setYear(e.target.value)} required>
+                      <option value="" disabled>Choose</option>
+                      {YEARS.map((y) => <option key={y}>{y}</option>)}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="label"><Languages className="h-5 w-5 text-marigold" aria-hidden="true" /> Explain in</span>
+                    <select className="field" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
+                      {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                    </select>
+                  </label>
                 </div>
-              </div>
-              <div>
-                <label htmlFor="field" className="label w-fit"><GraduationCap className="h-5 w-5 text-accent" aria-hidden="true" /> Field or department</label>
-                <PickOrType id="field" value={field} options={FIELDS} onChange={setField} maxLength={80} placeholder="Type or pick" />
-              </div>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <label className="block">
-                  <span className="label"><CalendarDays className="h-5 w-5 text-accent" aria-hidden="true" /> Current year</span>
-                  <select className="field" value={year} onChange={(e) => setYear(e.target.value)} required>
-                    <option value="" disabled>Choose</option>
-                    {YEARS.map((y) => <option key={y}>{y}</option>)}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="label"><Languages className="h-5 w-5 text-accent" aria-hidden="true" /> Answer in</span>
-                  <select className="field" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
-                    {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-                  </select>
-                </label>
-              </div>
-              <button type="submit" className="btn-main !min-h-14 w-full !text-xl">
+              )}
+              <button type="submit" className="btn-main mt-6 !min-h-14 w-full !text-xl sm:hidden">
                 Choose my level <ArrowRight className="h-5 w-5" aria-hidden="true" />
               </button>
             </form>
-          </div>
+          </>
         )}
-
-        {wide && (
-          <section
-            aria-label="Topics as stories"
-            className="on-film sticky top-0 flex h-[calc(100svh-4rem)] min-h-[34rem] flex-col text-white transition-colors duration-500"
-            style={{ backgroundColor: place.colour }}
-            onPointerEnter={() => setHeld(true)}
-            onPointerLeave={() => setHeld(false)}
-            onFocus={() => setHeld(true)}
-            onBlur={() => setHeld(false)}
-          >
-            <div className="relative min-h-0 flex-1">
-              <Stage3D scene={scene} characters={shot.cast} label={place.name} />
-            </div>
-            {!busy && !choosing && (
-              <div className="flex items-end gap-6 px-9 pb-8 pt-6">
-                <div key={featured} className="fade-in min-h-[8.6rem] flex-1">
-                  <h2 className="text-[2.6rem]">{show.topic}</h2>
-                  <p className="mt-2 max-w-[44ch] text-xl leading-snug">{show.story}</p>
-                </div>
-                <div className="flex flex-col items-end gap-3">
-                  <div className="flex">
-                    {FEATURED.map((f, i) => (
-                      <button key={f.topic} type="button" aria-label={f.topic} aria-current={i === featured} onClick={() => setFeatured(i)} className="group grid h-11 w-7 place-items-center">
-                        <span className={`h-2.5 w-2.5 rounded-full transition-colors ${i === featured ? 'bg-marigold' : 'bg-white/40 group-hover:bg-white'}`} />
-                      </button>
-                    ))}
-                  </div>
-                  <button type="button" className="btn-main whitespace-nowrap" onClick={() => learn(show.topic)}>Learn this topic</button>
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-      </div>
+      </FilmHero>
 
       {step === 'topic' && !busy && (
         <section className="grid gap-x-5 gap-y-12 bg-story-wash px-5 py-14 sm:px-10 sm:py-16 lg:grid-cols-4">

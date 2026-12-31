@@ -3,6 +3,7 @@ import { Logo } from '../components/Logo';
 import { Notice } from '../components/Notice';
 import { StoryPlayer } from '../components/StoryPlayer';
 import { useAuth } from '../contexts/AuthContext';
+import { chosenTopic } from '../lib/chosenTopic';
 import { SAMPLE_STORY } from '../lib/sampleStory';
 
 type Mode = 'signin' | 'register' | 'reset';
@@ -45,15 +46,16 @@ function explain(err: unknown): string | null {
   }
 }
 
-export function SignInPage() {
+export function SignInPage({ start = 'signin' }: { start?: 'signin' | 'register' }) {
   const { signIn, register, resetPassword, signInWithGoogle } = useAuth();
-  const [mode, setMode] = useState<Mode>('signin');
+  const [mode, setMode] = useState<Mode>(start);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [topic] = useState(chosenTopic.read);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -90,10 +92,10 @@ export function SignInPage() {
     <div className="grid min-h-svh lg:grid-cols-[minmax(0,34rem)_1fr]">
       <main className="flex flex-col bg-white">
         <div className="bg-accent-deep px-5 pb-8 pt-5 text-white sm:px-10">
-          <Logo light />
-          <h1 className="mt-6 max-w-[11em] text-[2.6rem] sm:text-5xl">Understand any topic through a story</h1>
+          <a href="#/" aria-label="SAMJO, back to the first page" className="inline-flex min-h-11 items-center rounded"><Logo light /></a>
+          <h1 className="mt-4 max-w-[11em] break-words text-[2.6rem] sm:text-5xl">{topic ? `Your story on ${topic} is next` : 'Understand any topic through a story'}</h1>
           <p className="mt-3 max-w-md text-lg leading-snug text-white/90">
-            Type a topic, watch a short story, then see how it explains the real concept.
+            {topic ? 'Sign in and we keep your topic ready.' : 'Type a topic, watch a short story, then see how it explains the real concept.'}
           </p>
         </div>
         <div className="my-auto w-full max-w-md px-5 py-7 sm:box-content sm:px-10">

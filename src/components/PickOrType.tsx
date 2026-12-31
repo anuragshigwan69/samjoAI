@@ -39,7 +39,7 @@ export function PickOrType({ id, value, options, onChange, placeholder, maxLengt
   }
 
   return (
-    <div className="relative">
+    <div className="relative text-ink">
       <input
         ref={input}
         id={id}

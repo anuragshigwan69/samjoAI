@@ -143,7 +143,7 @@ npm run dev:local
 | --- | --- |
 | `server.ts` | Checks sign-in, limits requests, asks Gemini for lessons, answers and tests |
 | `plots.ts` | Starting points for stories, so a new one differs from the last ones |
-| `src/pages/` | Sign in, home, lesson and history |
+| `src/pages/` | Landing, sign in, home, lesson and history |
 | `src/components/` | Story player, test, doubt chat and other parts of the pages |
 | `src/stage3d/` | The film set: people, places, objects, movements and camera shots |
 | `src/services/` | Calls to the server, and saving and loading history |
