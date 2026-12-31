@@ -1,50 +1,179 @@
-# SAMJO AI
+<p align="center">
+  <img src="docs/images/banner.webp" alt="SAMJO AI: understand any topic through a story" width="100%">
+</p>
 
-Understand any topic through a short filmed story, in your own language.
+<p align="center"><b>If you can imagine it, you can understand it.</b></p>
 
-## How it works
+<p align="center">
+  <img alt="Google Gemini" src="https://img.shields.io/badge/Google_Gemini-0B5563?style=flat-square&logo=googlegemini&logoColor=white">
+  <img alt="React 19" src="https://img.shields.io/badge/React_19-0B5563?style=flat-square&logo=react&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-0B5563?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="Three.js" src="https://img.shields.io/badge/Three.js-0B5563?style=flat-square&logo=threedotjs&logoColor=white">
+  <img alt="Firebase" src="https://img.shields.io/badge/Firebase-0B5563?style=flat-square&logo=firebase&logoColor=white">
+</p>
 
-1. The student signs in and types a topic, their field, current year and answer language. The last three are remembered.
-2. They pick a level: **Beginner** (no idea), **Intermediate** (heard of it) or **Master** (wants the exact concept).
-3. SAMJO shows, in this order: a story played by realistic characters, how the topic really works, how each part of the story matches the topic, and the actual concept.
-4. A 10-mark test on the topic follows: ten questions, one mark each, with the right answers explained. A new test asks new questions.
-5. Doubts can be asked under the lesson. Lessons, doubts and marks are saved in History.
+<p align="center">
+  <a href="#a-lesson-step-by-step">A lesson</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-it-is-built">How it is built</a> ·
+  <a href="#run-it-yourself">Run it</a> ·
+  <a href="#deploy">Deploy</a>
+</p>
 
-## Run it
+Textbooks start with the definition. SAMJO starts with a story.
+
+A student types any topic, and SAMJO turns it into a short 3D story with realistic characters. It then shows how each part of the story matches the real concept, explains that concept properly, and checks understanding with a 10-mark test. All of it works in English and nine Indian languages.
+
+![A scene from a lesson on recursion: two people in a kitchen split a huge pile of plates into smaller piles](docs/images/lesson-2.webp)
+
+<p align="center"><sub>A lesson on recursion. Two people split a huge pile of wedding plates into smaller piles.</sub></p>
+
+## A lesson, step by step
+
+### 1. Pick a topic and a level
+
+The student enters a topic, their field, their year and a language. Then they say how well they already know it.
+
+| Level | The student says | What they get |
+| --- | --- | --- |
+| **Beginner** | "I have no idea about it" | An easy story from daily life |
+| **Intermediate** | "I've heard of it, but it's not clear" | A story, plus how it properly works |
+| **Master** | "I know it, I want the exact concept" | A quick story, then full clarity |
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/home.webp" alt="Home page, where the student types a topic"></td>
+    <td width="50%"><img src="docs/images/levels.webp" alt="Choosing between Beginner, Intermediate and Master"></td>
+  </tr>
+</table>
+
+### 2. Watch the story, then connect it to the topic
+
+After the story, every scene is placed next to the idea it stands for, with the reason they match.
+
+![Four scenes from the story, each paired with the part of recursion it stands for](docs/images/match.webp)
+
+### 3. Learn the actual concept
+
+A clear definition, a full explanation, the key points, and a formula, code or worked example when the topic needs one.
+
+![The actual concept, with a definition, a code example and key points](docs/images/concept.webp)
+
+### 4. Take the test and ask doubts
+
+Ten questions, one mark each, with the right answers explained at the end. Any doubt can be asked right under the lesson.
+
+![A question from the 10-mark test](docs/images/test.webp)
+
+## Features
+
+- **Any topic, any field.** Engineering, science, commerce, medicine, law, arts or school subjects.
+- **Ten languages.** English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam and Punjabi.
+- **Stories that vary.** Each new lesson is steered away from the places, names and plots of the student's recent ones.
+- **A real 3D stage.** 21 places, from a railway station to a rooftop, with characters who move and react.
+- **Tests that are checked.** The AI answers each test again without seeing the answer key, and unclear questions are dropped.
+- **History.** Lessons, doubts and marks are saved to the student's account, or on the device if the account cannot be reached.
+
+## How it is built
+
+```mermaid
+flowchart LR
+    S([Student]) --> W["Web app<br/>React + Three.js"]
+    W -->|"topic, doubt or test<br/>with sign-in token"| A["Server<br/>Express"]
+    A -->|"prompt + schema"| G["Google Gemini"]
+    G -->|"structured lesson"| A
+    A -->|"checked and cleaned"| W
+    W <-->|"lessons, doubts, marks"| F[("Firebase<br/>Auth + Firestore")]
+```
+
+Gemini does not draw anything. It works like a film director: it picks the place, characters, object, action and moods from a fixed list, and writes the lines. The browser then plays the scene with Three.js.
+
+| Part | Built with |
+| --- | --- |
+| Web app | React 19, TypeScript, Tailwind CSS 4, Vite |
+| 3D stage | Three.js |
+| Server | Node.js, Express |
+| AI | Google Gemini through `@google/genai` |
+| Accounts and data | Firebase Authentication, Cloud Firestore |
+
+**Security.** The Gemini key stays on the server. Only signed-in students can use the AI, with a limit of 40 requests every 10 minutes. The Firestore rules let each student read and change only their own data. See [security_spec.md](security_spec.md).
+
+## Run it yourself
+
+You need Node.js 22 or newer and a [Gemini API key](https://aistudio.google.com/apikey).
 
 ```bash
+git clone <this-repository-url> samjoAI
+cd samjoAI
 npm install
+cp .env.example .env
+```
+
+Add your key to `.env` as `GEMINI_API_KEY`, then start the app:
+
+```bash
 npm run dev
 ```
 
-Open http://localhost:3000. Copy `.env.example` to `.env` first and add your `GEMINI_API_KEY`. The key stays on the server.
+Open http://localhost:3000.
 
-### Test without touching the live database
+<details>
+<summary><b>Test without touching the live database</b></summary>
 
-Needs Java and the Firebase CLI. Run these in two terminals:
+<br>
+
+This needs Java and the Firebase CLI. Run each command in its own terminal:
 
 ```bash
 npm run emulators
+```
+
+```bash
 npm run dev:local
 ```
 
-## Before going live
+</details>
 
-- Deploy the database rules, or doubts will only be saved on the student's own device:
-  `firebase deploy --only firestore:rules --project <your-project-id>`
-- In Firebase Console, under Authentication: turn on Google and Email/Password, and add your web address to Authorized domains.
-- Cloud Run: `gcloud run deploy samjo-ai --source . --region us-central1 --allow-unauthenticated --set-secrets GEMINI_API_KEY=GEMINI_API_KEY:latest`
+<details>
+<summary><b>Project structure</b></summary>
 
-## Where things are
+<br>
 
 | Path | What it does |
 | --- | --- |
-| `server.ts` | Checks sign-in, limits requests, asks Gemini for lessons and answers |
-| `plots.ts` | Starting points for stories; keeps a new story different from the student's last ones |
+| `server.ts` | Checks sign-in, limits requests, asks Gemini for lessons, answers and tests |
+| `plots.ts` | Starting points for stories, so a new one differs from the last ones |
+| `src/pages/` | Sign in, home, lesson and history |
+| `src/components/` | Story player, test, doubt chat and other parts of the pages |
+| `src/stage3d/` | The film set: people, places, objects, movements and camera shots |
+| `src/services/` | Calls to the server, and saving and loading history |
 | `src/types/samjo.ts` | Levels, languages, and everything the AI can put on stage |
-| `src/stage3d/` | The film set: people, 21 places with their light and furniture, objects, movements, camera shots |
-| `src/lib/look.ts`, `src/lib/ideas.ts` | Colours of places and levels; suggested topics |
-| `public/stage/` | The people, motions and photographs it uses, with their licences in `CREDITS.txt` |
-| `src/components/stage/` | Puts the scene on the page; devices without 3D see the photograph |
-| `src/pages/` | Sign in, home, lesson, history |
-| `src/services/lessons.ts` | Saving and loading history |
+| `public/stage/` | 3D people, motions and place photographs |
+| `firestore.rules` | Who can read and write what |
+
+</details>
+
+## Deploy
+
+1. Deploy the database rules:
+
+   ```bash
+   firebase deploy --only firestore:rules --project <your-project-id>
+   ```
+
+2. In the Firebase Console, under Authentication, turn on Google and Email/Password. Add your web address to Authorized domains.
+
+3. Store your key in Secret Manager as `GEMINI_API_KEY`, then deploy to Cloud Run:
+
+   ```bash
+   gcloud run deploy samjo-ai --source . --region us-central1 --allow-unauthenticated --set-secrets GEMINI_API_KEY=GEMINI_API_KEY:latest
+   ```
+
+## Credits
+
+- People and motion clips: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT License
+- Places: [Poly Haven](https://polyhaven.com), CC0
+
+Full details are in [CREDITS.txt](public/stage/CREDITS.txt).
+
+Built for **Build with Gemini, Pune Metro Edition 2026**, organised by GDG Pune. Theme: Education.
