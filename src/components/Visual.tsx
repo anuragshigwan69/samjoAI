@@ -40,6 +40,63 @@ function Steps({ items, numbered }: { items: Item[]; numbered: boolean }) {
   );
 }
 
+type Spot = { x: number; y: number };
+type Box = Spot & { w: number; h: number };
+
+/** The size of a label on an arrow, wrapped at 8.25rem. */
+function labelSize(text: string): { w: number; h: number } {
+  const pen = (labelSize.pen ??= document.createElement('canvas').getContext('2d')!);
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  pen.font = `500 ${rem * 0.9}px ${getComputedStyle(document.body).fontFamily}`;
+  let widest = 0, line = '', lines = 1;
+  for (const word of text.split(/\s+/)) {
+    const longer = line ? `${line} ${word}` : word;
+    if (line && pen.measureText(longer).width > rem * 8.25) { lines++; line = word; } else line = longer;
+    widest = Math.max(widest, pen.measureText(line).width);
+  }
+  return { w: Math.ceil(widest + rem * 0.75) + 2, h: Math.ceil(lines * rem * 1.125) };
+}
+labelSize.pen = undefined as CanvasRenderingContext2D | undefined;
+
+/** Puts each label on its arrow, or beside it, wherever it hides the least. Gives up when one of them has no clean place. */
+function placeLabels(curves: { at: (t: number) => Spot; label: string }[], boxes: Box[], width: number, height: number): (Box | null)[] | null {
+  const steps = Array.from({ length: 41 }, (_, i) => i / 40);
+  const lines = curves.map((c) => steps.map(c.at));
+  const taken = [...boxes];
+  const overlap = (a: Box, b: Box, gap: number) =>
+    Math.max(0, (a.w + b.w) / 2 + gap - Math.abs(a.x - b.x)) * Math.max(0, (a.h + b.h) / 2 + gap - Math.abs(a.y - b.y));
+
+  const placed: (Box | null)[] = [];
+  for (const [own, { at, label }] of curves.entries()) {
+    if (!label) { placed.push(null); continue; }
+    const { w, h } = labelSize(label);
+    let best: Box | null = null, least = Infinity;
+    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) {
+      const p = at(t), before = at(t - 0.05), after = at(t + 0.05);
+      const long = Math.hypot(after.x - before.x, after.y - before.y) || 1;
+      const across = { x: -(after.y - before.y) / long, y: (after.x - before.x) / long };
+      const clear = (Math.abs(across.x) * w + Math.abs(across.y) * h) / 2 + 5;
+      for (const side of [0, 1, -1]) {
+        const box = { x: p.x + across.x * clear * side, y: p.y + across.y * clear * side, w, h };
+        const out = Math.max(0, w / 2 - box.x, box.x + w / 2 - width, h / 2 - box.y, box.y + h / 2 - height);
+        // A label on its arrow reads best, so beside it costs as much as hiding a third of it.
+        let cost = (side ? 0.33 : 0) + Math.abs(t - 0.5) * 0.3 + out;
+        for (const b of taken) cost += overlap(box, b, 4) / 60;
+        lines.forEach((line, i) => {
+          const hidden = line.map((q) => Math.abs(q.x - box.x) < w / 2 && Math.abs(q.y - box.y) < h / 2);
+          cost += (hidden.filter(Boolean).length / line.length) * (i === own ? 1 : 2);
+          if (hidden[hidden.length - 1] || hidden[hidden.length - 3]) cost += 2; // an arrow without its head says nothing
+        });
+        if (cost < least) { least = cost; best = box; }
+      }
+    }
+    if (!best || least > 0.6) return null;
+    taken.push(best);
+    placed.push(best);
+  }
+  return placed;
+}
+
 /** Things around a ring with arrows between them. */
 export function Ring({ items, links }: { items: Item[]; links: Link[] }) {
   const [ref, width] = useWidth();
@@ -48,7 +105,7 @@ export function Ring({ items, links }: { items: Item[]; links: Link[] }) {
   const wide = width >= 520;
   const nodeW = Math.min(180, width * (count > 6 ? 0.25 : 0.29));
   const nodeH = wide ? 62 : 58;
-  const height = count === 2 ? 150 : Math.min(width * (wide ? 0.66 : 1.12), 330 + count * 26);
+  const height = count === 2 ? 150 : Math.min(width * (wide ? 0.8 : 1.12), 330 + count * 34);
   const place = items.map((_, i) => {
     const turn = (count === 2 ? Math.PI : -Math.PI / 2) + (i * 2 * Math.PI) / count;
     return { x: width / 2 + Math.cos(turn) * (width / 2 - nodeW / 2 - 2), y: height / 2 + Math.sin(turn) * (height / 2 - nodeH / 2 - 2) };
@@ -68,11 +125,13 @@ export function Ring({ items, links }: { items: Item[]; links: Link[] }) {
       return { x: p.x + dx * reach, y: p.y + dy * reach };
     };
     const start = edge(a, mid, 2), end = edge(b, mid, 5);
-    // Labels sit nearer the start, because lines cross in the middle.
-    const t = links.length > count && !both ? 0.36 : 0.5;
-    const on = (k: 'x' | 'y') => (1 - t) ** 2 * start[k] + 2 * t * (1 - t) * mid[k] + t ** 2 * end[k];
-    return { d: `M${start.x},${start.y} Q${mid.x},${mid.y} ${end.x},${end.y}`, x: on('x'), y: on('y'), label };
+    const at = (t: number) => {
+      const on = (k: 'x' | 'y') => (1 - t) ** 2 * start[k] + 2 * t * (1 - t) * mid[k] + t ** 2 * end[k];
+      return { x: on('x'), y: on('y') };
+    };
+    return { d: `M${start.x},${start.y} Q${mid.x},${mid.y} ${end.x},${end.y}`, at, label };
   });
+  const labels = wide ? placeLabels(drawn, place.map((p) => ({ ...p, w: nodeW, h: nodeH })), width, height) : null;
 
   return (
     <div>
@@ -87,8 +146,8 @@ export function Ring({ items, links }: { items: Item[]; links: Link[] }) {
               </defs>
               {drawn.map((l, i) => <path key={i} d={l.d} fill="none" stroke="var(--color-accent)" strokeWidth="2" markerEnd={`url(#${arrow})`} />)}
             </svg>
-            {wide && drawn.map((l, i) => l.label && (
-              <span key={i} aria-hidden="true" className="absolute max-w-36 -translate-x-1/2 -translate-y-1/2 rounded bg-white px-1.5 text-center text-[0.9rem] font-medium leading-tight text-story" style={{ left: l.x, top: l.y }}>{l.label}</span>
+            {labels?.map((box, i) => box && (
+              <span key={i} aria-hidden="true" className="absolute -translate-x-1/2 -translate-y-1/2 rounded bg-white px-1.5 text-center text-[0.9rem] font-medium leading-tight text-story" style={{ left: box.x, top: box.y, width: box.w }}>{links[i].label}</span>
             ))}
             {items.map((item, i) => (
               <div
@@ -102,9 +161,9 @@ export function Ring({ items, links }: { items: Item[]; links: Link[] }) {
           </>
         )}
       </div>
-      {/* On narrow screens there is no room for the words on the arrows. Screen readers always get them here. */}
+      {/* Where the arrows have no room for their words, the words go below. Screen readers always get them here. */}
       {links.some((l) => l.label) && (
-        <ul className={wide ? 'sr-only' : 'mt-5 space-y-1.5 text-[0.95rem] leading-snug'}>
+        <ul className={labels ? 'sr-only' : 'mt-5 space-y-1.5 text-[0.95rem] leading-snug'}>
           {links.map((l, i) => l.label && (
             <li key={i}>{items[l.from].label} <span className="font-semibold text-story">→ {l.label} →</span> {items[l.to].label}</li>
           ))}

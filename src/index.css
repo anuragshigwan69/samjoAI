@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Wide but short, like a small laptop: the story puts its words beside the picture. */
+@custom-variant beside (@media (min-width: 60rem) and (max-height: 50rem));
+
 @theme {
   --color-ink: #2b0a10;
   --color-ink-soft: #6d4a48;
@@ -70,12 +73,8 @@
   .text-link { @apply font-medium text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent; }
 }
 
-/* The story player leaves room for its own text below the picture */
-.film-lesson { height: clamp(16rem, calc(100svh - 27.5rem), 30rem); }
-@media (min-width: 40rem) { .film-lesson { height: clamp(19rem, calc(100svh - 21rem), 46rem); } }
-/* Newer lessons also name the part of the topic under each scene. */
-.film-parts { height: clamp(15rem, calc(100svh - 32.5rem), 30rem); }
-@media (min-width: 40rem) { .film-parts { height: clamp(18rem, calc(100svh - 24.75rem), 46rem); } }
+/* The story fills the screen below the two bars at the top; its picture takes what the words leave. */
+.story { min-height: min(100svh - 8.5rem, 70rem); }
 
 .fade-in { animation: fade 0.45s ease-out both; }
 .step-in { animation: step 0.35s ease-out both; }

@@ -167,7 +167,7 @@ export function LessonPage({ saved, onMessages, onTest }: {
           <span className="text-ink-soft">{saved.language}</span>
         </p>
       </div>
-      <StoryPlayer lesson={lesson} film={parts ? 'film-parts' : 'film-lesson'} />
+      <StoryPlayer lesson={lesson} />
 
       {parts ? (
         <>
