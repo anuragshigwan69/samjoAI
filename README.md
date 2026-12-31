@@ -5,11 +5,11 @@
 <p align="center"><b>If you can imagine it, you can understand it.</b></p>
 
 <p align="center">
-  <img alt="Google Gemini" src="https://img.shields.io/badge/Google_Gemini-0B5563?style=flat-square&logo=googlegemini&logoColor=white">
-  <img alt="React 19" src="https://img.shields.io/badge/React_19-0B5563?style=flat-square&logo=react&logoColor=white">
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-0B5563?style=flat-square&logo=typescript&logoColor=white">
-  <img alt="Three.js" src="https://img.shields.io/badge/Three.js-0B5563?style=flat-square&logo=threedotjs&logoColor=white">
-  <img alt="Firebase" src="https://img.shields.io/badge/Firebase-0B5563?style=flat-square&logo=firebase&logoColor=white">
+  <img alt="Google Gemini" src="https://img.shields.io/badge/Google_Gemini-8E1022?style=flat-square&logo=googlegemini&logoColor=white">
+  <img alt="React 19" src="https://img.shields.io/badge/React_19-8E1022?style=flat-square&logo=react&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-8E1022?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="Three.js" src="https://img.shields.io/badge/Three.js-8E1022?style=flat-square&logo=threedotjs&logoColor=white">
+  <img alt="Firebase" src="https://img.shields.io/badge/Firebase-8E1022?style=flat-square&logo=firebase&logoColor=white">
 </p>
 
 <p align="center">
@@ -24,9 +24,9 @@ Textbooks start with the definition. SAMJO starts with a story.
 
 A student types any topic, and SAMJO turns it into a short 3D story with realistic characters. Every scene stands for one part of the topic. SAMJO then teaches each part in full, with diagrams, real examples and worked problems, and checks understanding with a 10-mark test. All of it works in English and nine Indian languages.
 
-![A scene from a lesson on recursion: two people in a kitchen split a huge pile of plates into smaller piles](docs/images/lesson-2.webp)
+![A scene from a lesson on recursion: two people at an office table look at a growing stack of manuals, with the matching part of the topic named below](docs/images/story.webp)
 
-<p align="center"><sub>A lesson on recursion. Two people split a huge pile of wedding plates into smaller piles.</sub></p>
+<p align="center"><sub>A lesson on recursion. The manuals pile up like function calls waiting on the call stack.</sub></p>
 
 ## A lesson, step by step
 
@@ -51,13 +51,19 @@ The student enters a topic, their field, their year and a language. Then they sa
 
 Under every scene is the part of the topic it stands for. In the lesson, each part shows its scene again with the reason they match.
 
-![Four scenes from the story, each paired with the part of recursion it stands for](docs/images/match.webp)
+![A stack of manuals from the story next to the activation records it stands for, with a real example, how the part connects and where students go wrong](docs/images/match.webp)
 
 ### 3. Learn the actual concept
 
-First the whole topic at a glance: its definition, all its parts and how they connect. Then every part has its own chapter with a full explanation, two or three diagrams, a real example, a worked problem where there is something to solve, and the mistake students usually make.
+First comes the whole topic at a glance: its definition, all its parts and how they connect.
 
-![The actual concept, with a definition, a code example and key points](docs/images/concept.webp)
+![The whole topic of recursion: a definition, the big picture and its six parts with what each one covers](docs/images/topic.webp)
+
+Then every part has its own chapter with a full explanation, two or three diagrams, a real example, a worked problem where there is something to solve, and the mistake students usually make.
+
+![A chapter on classic recursive algorithms, with the explanation on the left and a table and a flow diagram on the right](docs/images/concept.webp)
+
+![A worked example that calculates the factorial of 4 in five steps](docs/images/worked.webp)
 
 ### 4. Take the test and ask doubts
 
